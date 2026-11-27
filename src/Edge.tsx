@@ -9,7 +9,7 @@ import { Switch } from './Switch'
 const edges = ['top', 'left', 'right', 'off'] as const
 const labels = ['أعلى', 'يسار', 'يمين', 'إيقاف']
 const radii = [8, 14, 24] as const
-const hoverSizes = [
+const sizeOptions = [
   { value: 'small', en: 'Small', ar: 'صغيرة' },
   { value: 'medium', en: 'Medium', ar: 'متوسطة' },
   { value: 'large', en: 'Large', ar: 'كبيرة' },
@@ -48,10 +48,11 @@ function edgePreferences() {
     position: edges.find((value) => value === localStorage.getItem('sajda.edge')) ?? 'right',
     verticalPosition: Number.isInteger(savedPosition) ? Math.max(0, Math.min(100, savedPosition)) : 50,
     radius: radii.find((value) => value === Number(localStorage.getItem('sajda.edge.radius'))) ?? 14,
+    panelHeight: sizeOptions.find(({ value }) => value === localStorage.getItem('sajda.edge.panel-height'))?.value ?? 'medium',
     delay: Number.isInteger(savedDelay) && savedDelay >= 0 && savedDelay <= maxDelay && savedDelay % delayStep === 0
       ? savedDelay : 180,
     sounds: localStorage.getItem('sajda.edge.sounds') === 'true',
-    hoverSize: hoverSizes.find(({ value }) => value === localStorage.getItem('sajda.edge.hover-size'))?.value ?? 'small',
+    hoverSize: sizeOptions.find(({ value }) => value === localStorage.getItem('sajda.edge.hover-size'))?.value ?? 'small',
     triggerThickness: Number.isInteger(savedThickness) ? Math.max(minTrigger, Math.min(maxTrigger, savedThickness)) : 3,
   }
 }
@@ -198,11 +199,22 @@ function EdgePicker({ section, ar, prefs, visibleEdge, moving, onChange, onPosit
     </>
   }
   if (section === 'shape') {
-    return <label className="sound-choice"><strong>{ar ? 'استدارة الزوايا' : 'Corner Radius'}</strong>
-      <select value={prefs.radius} onChange={(event) => save('sajda.edge.radius', event.target.value)}>
-        {radii.map((value) => <option key={value} value={value}>{value} px</option>)}
-      </select>
-    </label>
+    return <>
+      <div className="edge-control">
+        <strong id="panel-height-label">{ar ? 'الارتفاع' : 'Height'}</strong>
+        <div className="edge-options" role="group" aria-labelledby="panel-height-label">
+          {sizeOptions.map(({ value, en, ar: label }) => <button key={value} aria-pressed={prefs.panelHeight === value}
+            onClick={() => {
+              if (value !== prefs.panelHeight) save('sajda.edge.panel-height', value)
+            }}>{ar ? label : en}</button>)}
+        </div>
+      </div>
+      <label className="sound-choice"><strong>{ar ? 'استدارة الزوايا' : 'Corner Radius'}</strong>
+        <select value={prefs.radius} onChange={(event) => save('sajda.edge.radius', event.target.value)}>
+          {radii.map((value) => <option key={value} value={value}>{value} px</option>)}
+        </select>
+      </label>
+    </>
   }
   if (section === 'trigger') {
     return <>
@@ -210,7 +222,7 @@ function EdgePicker({ section, ar, prefs, visibleEdge, moving, onChange, onPosit
         <strong id="hover-area-label">{ar ? 'حجم منطقة التفعيل' : 'Trigger Area Size'}</strong>
         <p className="caption">{ar ? 'طول منطقة التحويم على امتداد الحافة.' : 'Length of the hover area along the screen edge.'}</p>
         <div className="edge-options" role="group" aria-labelledby="hover-area-label">
-          {hoverSizes.map(({ value, en, ar: label }) => <button key={value}
+          {sizeOptions.map(({ value, en, ar: label }) => <button key={value}
             aria-pressed={prefs.hoverSize === value} onClick={() => save('sajda.edge.hover-size', value)}>
             {ar ? label : en}
           </button>)}
@@ -265,7 +277,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const [activation, setActivation] = useState(0)
   const [closing, setClosing] = useState(false)
   const [verticalDragging, setVerticalDragging] = useState(false)
-  const [verticalMoving, setVerticalMoving] = useState(false)
+  const [previewingBounds, setPreviewingBounds] = useState(false)
   const [paintedMode, setPaintedMode] = useState<EdgeMode>('hidden')
   const [relocation, setRelocation] = useState<Relocation | null>(null)
   const [pointer, setPointer] = useState<EdgeHover | null>(null)
@@ -278,7 +290,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const soundSequence = useRef(Math.floor(performance.timeOrigin * 1_000))
   const settingsPointerEntered = useRef(false)
   const appliedVerticalPosition = useRef(prefs.verticalPosition)
-  const { hoverSize, triggerThickness, verticalPosition } = prefs
+  const { hoverSize, triggerThickness, verticalPosition, panelHeight } = prefs
   const phase = relocation?.phase
   const sendSound = useCallback((effect: EdgeSound | null) => {
     if (isTauri()) void invoke('edge_sound', { effect, sequence: ++soundSequence.current }).catch(() => undefined)
@@ -300,7 +312,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const collapse = useCallback(() => {
     setClosing(false)
     setVerticalDragging(false)
-    setVerticalMoving(false)
+    setPreviewingBounds(false)
     open(false)
     setPointer(null)
   }, [])
@@ -349,9 +361,9 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     if (next.position !== 'off' && next.position !== currentEdge) {
       setRelocation({ from: currentEdge, previousPosition: prefs.position, phase: 'retracting' })
     }
-    if (next.verticalPosition !== prefs.verticalPosition) {
+    if (next.verticalPosition !== prefs.verticalPosition || next.panelHeight !== prefs.panelHeight) {
       settingsPointerEntered.current = false
-      setVerticalMoving(true)
+      setPreviewingBounds(true)
     }
     setPrefs(next)
     if (next.position !== 'off') setLastEdge(next.position)
@@ -393,7 +405,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     return ()=>clearTimeout(id)
   },[alert])
   const previousPaintedMode = useEffectEvent(() => paintedMode)
-  const verticalMovePending = useEffectEvent(() => verticalMoving)
+  const boundsPreviewPending = useEffectEvent(() => previewingBounds)
   useEffect(() => {
     if (phase && relocation?.phase !== 'relocating') return
 
@@ -401,7 +413,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       appliedVerticalPosition.current = position
       return isTauri()
         ? invoke<ViewportSize | null>('edge_layout', {
-          edge, mode, hoverSize, triggerThickness, interactive, trackHover, verticalPosition: position,
+          edge, mode, hoverSize, triggerThickness, interactive, trackHover, verticalPosition: position, panelHeight,
         })
         : Promise.resolve(null)
     }
@@ -419,9 +431,9 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       const startTime = performance.now()
 
       function finishPreview() {
-        if (disposed || !verticalMovePending()) return
+        if (disposed || !boundsPreviewPending()) return
         // Let the native hover tracker sample the settled bounds before re-arming dismissal.
-        idle = window.setTimeout(() => setVerticalMoving(false), 60)
+        idle = window.setTimeout(() => setPreviewingBounds(false), 60)
       }
 
       async function moveFrame(time: number) {
@@ -505,7 +517,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       cancelAnimationFrame(paint)
       if (waitForResize) window.removeEventListener('resize', waitForResize)
     }
-  }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase, verticalDragging, verticalPosition])
+  }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase, verticalDragging, verticalPosition, panelHeight])
   const showPanel = useCallback(() => {
     setClosing(false)
     open(true)
@@ -534,8 +546,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     return () => clearTimeout(timer)
   }, [closing, phase])
   useEffect(() => {
-    if (!settingsWorkspace || phase || verticalDragging || verticalMoving) settingsPointerEntered.current = false
-    if (!canPaint || closing || phase || verticalDragging || verticalMoving || pointer?.mode !== mode || !trackHover) return
+    if (!settingsWorkspace || phase || verticalDragging || previewingBounds) settingsPointerEntered.current = false
+    if (!canPaint || closing || phase || verticalDragging || previewingBounds || pointer?.mode !== mode || !trackHover) return
     if (mode === 'panel' && settingsWorkspace) {
       // Wait for entry when Settings was opened from the tray or moved to another edge.
       if (pointer.inside) settingsPointerEntered.current = true
@@ -548,7 +560,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       : undefined
     return () => clearTimeout(timer)
   }, [pointer, mode, interactive, canPaint, closing, phase, prefs.delay, showPanel, settingsWorkspace, trackHover,
-    verticalDragging, verticalMoving])
+    verticalDragging, previewingBounds])
   const alertName = alert && (ar ? arabicPrayers[alert.name] : alert.name)
   const reminder = alert && <button type="button" className={'reminder ' + alert.name} onClick={() => notify(null)}
     aria-label={ar ? `إغلاق تذكير ${alertName}، ${alert.time}` : `Dismiss ${alertName} reminder, ${alert.time}`}>

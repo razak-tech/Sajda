@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::{sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
-const SIDE_PANEL_HEIGHT: f64 = 408.0;
-
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EdgeMode {
@@ -116,6 +114,34 @@ impl HoverSize {
             Self::Large => 260,
         }
     }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelHeight {
+    Small,
+    Medium,
+    Large,
+}
+
+fn panel_size(
+    side: bool,
+    height: PanelHeight,
+    scale: f64,
+    work_size: PhysicalSize<u32>,
+) -> PhysicalSize<u32> {
+    let (width, height) = match (side, height) {
+        (true, PanelHeight::Small) => (336.0, 340.0),
+        (true, PanelHeight::Medium) => (336.0, 408.0),
+        (true, PanelHeight::Large) => (336.0, 500.0),
+        (false, PanelHeight::Small) => (628.0, 248.0),
+        (false, PanelHeight::Medium) => (628.0, 300.0),
+        (false, PanelHeight::Large) => (628.0, 380.0),
+    };
+    PhysicalSize::new(
+        ((width * scale).round() as u32).min(work_size.width),
+        ((height * scale).round() as u32).min(work_size.height),
+    )
 }
 
 fn trigger_size(
@@ -236,6 +262,7 @@ pub fn edge_layout(
     hover_size: HoverSize,
     trigger_thickness: u32,
     vertical_position: f64,
+    panel_height: PanelHeight,
     interactive: bool,
     track_hover: bool,
 ) -> Result<Option<PhysicalSize<u32>>, String> {
@@ -253,6 +280,7 @@ pub fn edge_layout(
         let area = monitor.work_area();
         let scale = monitor.scale_factor();
         let side = edge == "left" || edge == "right";
+        let panel = panel_size(side, panel_height, scale, area.size);
         let scaled = |width: f64, height: f64| {
             PhysicalSize::new(
                 (width * scale).round() as u32,
@@ -261,8 +289,7 @@ pub fn edge_layout(
         };
         let size = match mode {
             EdgeMode::Alert => scaled(400.0, 98.0),
-            EdgeMode::Panel if side => scaled(336.0, SIDE_PANEL_HEIGHT),
-            EdgeMode::Panel => scaled(628.0, 300.0),
+            EdgeMode::Panel => panel,
             _ => trigger_size(side, hover_size, trigger_thickness, scale),
         };
         let size = PhysicalSize::new(
@@ -272,10 +299,9 @@ pub fn edge_layout(
         let dx = (area.size.width - size.width) as i32;
         let dy = (area.size.height - size.height) as i32;
         let side_y = if side && matches!(mode, EdgeMode::Handle | EdgeMode::Panel) {
-            let panel_height = scaled(0.0, SIDE_PANEL_HEIGHT).height.min(area.size.height);
             side_panel_offset(
                 area.size.height,
-                panel_height,
+                panel.height,
                 size.height,
                 vertical_position,
             )
@@ -362,5 +388,35 @@ mod tests {
         }
         assert_eq!(side_panel_offset(250, 250, 110, 100.0), 70);
         assert_eq!(side_panel_offset(1080, 408, 408, f64::NAN), 336);
+    }
+
+    #[test]
+    fn panel_height_presets_scale_and_stay_in_the_work_area() {
+        let work_size = PhysicalSize::new(1920, 1080);
+        for (preset, side_height, top_height) in [
+            (PanelHeight::Small, 510, 372),
+            (PanelHeight::Medium, 612, 450),
+            (PanelHeight::Large, 750, 570),
+        ] {
+            let side = panel_size(true, preset, 1.5, work_size);
+            assert_eq!(side, PhysicalSize::new(504, side_height));
+            assert_eq!(
+                panel_size(false, preset, 1.5, work_size),
+                PhysicalSize::new(942, top_height)
+            );
+            let panel_top = side_panel_offset(work_size.height, side.height, side.height, 100.0);
+            let handle_top = side_panel_offset(work_size.height, side.height, 165, 100.0);
+            assert_eq!(panel_top as u32 + side.height, work_size.height);
+            assert_eq!(handle_top - panel_top, ((side.height - 165) / 2) as i32);
+        }
+        let short_screen = PhysicalSize::new(620, 420);
+        assert_eq!(
+            panel_size(false, PanelHeight::Large, 1.5, short_screen),
+            short_screen
+        );
+        assert_eq!(
+            panel_size(true, PanelHeight::Large, 1.5, short_screen).height,
+            short_screen.height
+        );
     }
 }
