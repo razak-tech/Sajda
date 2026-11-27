@@ -148,6 +148,62 @@ pub fn suppress_window_border(window: &WebviewWindow) {
     }
 }
 
+#[cfg(windows)]
+fn set_edge_bounds(
+    window: &WebviewWindow,
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) -> tauri::Result<()> {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        UI::WindowsAndMessaging::{
+            GetWindowRect, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOOWNERZORDER, SWP_NOZORDER,
+            SetWindowPos,
+        },
+    };
+
+    let handle = window.hwnd()?.0;
+    let mut bounds = RECT::default();
+    let width = size.width as i32;
+    let height = size.height as i32;
+    if unsafe { GetWindowRect(handle, &mut bounds) } != 0
+        && bounds.left == origin.x
+        && bounds.top == origin.y
+        && bounds.right - bounds.left == width
+        && bounds.bottom - bounds.top == height
+    {
+        return Ok(());
+    }
+
+    // Update both bounds together and discard pixels from the previous window size.
+    let flags = SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOOWNERZORDER | SWP_NOZORDER;
+    if unsafe {
+        SetWindowPos(
+            handle,
+            std::ptr::null_mut(),
+            origin.x,
+            origin.y,
+            width,
+            height,
+            flags,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn set_edge_bounds(
+    window: &WebviewWindow,
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) -> tauri::Result<()> {
+    window.set_size(size)?;
+    window.set_position(origin)
+}
+
 #[tauri::command]
 pub fn edge_layout(
     window: WebviewWindow,
@@ -156,7 +212,8 @@ pub fn edge_layout(
     hover_size: HoverSize,
     trigger_thickness: u32,
     interactive: bool,
-) -> Result<(), String> {
+    track_hover: bool,
+) -> Result<Option<PhysicalSize<u32>>, String> {
     if window.label() != "edge" {
         return Err("Invalid window".into());
     }
@@ -195,9 +252,8 @@ pub fn edge_layout(
             "off" => (dx, dy),
             _ => (dx / 2, 0),
         };
-        window.set_size(size)?;
         let origin = PhysicalPosition::new(area.position.x + x, area.position.y + y);
-        window.set_position(origin)?;
+        set_edge_bounds(&window, origin, size)?;
         window.set_focusable(interactive)?;
         if !window.is_visible()? {
             window.show()?;
@@ -205,16 +261,19 @@ pub fn edge_layout(
         if interactive && !window.is_focused()? {
             window.set_focus()?;
         }
-        Ok(
-            (!interactive && matches!(mode, EdgeMode::Handle | EdgeMode::Panel))
-                .then_some(HoverRegion { origin, size, mode }),
-        )
+        Ok(Some(HoverRegion {
+            origin,
+            size: window.inner_size()?,
+            mode,
+        }))
     };
     let tracker = window.state::<HoverTracker>();
     match layout() {
         Ok(region) => {
-            *tracker.0.lock().expect("edge hover lock") = region;
-            Ok(())
+            *tracker.0.lock().expect("edge hover lock") = region.filter(|region| {
+                track_hover && matches!(region.mode, EdgeMode::Handle | EdgeMode::Panel)
+            });
+            Ok(region.map(|region| region.size))
         }
         Err(error) => {
             *tracker.0.lock().expect("edge hover lock") = None;

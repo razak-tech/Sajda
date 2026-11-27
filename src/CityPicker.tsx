@@ -59,7 +59,7 @@ export function CityPicker({ language, select, autofocus = true }: {
       setActive((old) => expanded ? (old + cities.length + delta) % cities.length : 0)
     } else if (event.key === 'Enter' && showResults) {
       event.preventDefault()
-      select(cities[active])
+      document.getElementById(`${listId}-${active}`)?.click()
     }
   }
 

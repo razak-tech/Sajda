@@ -1,7 +1,6 @@
 import { arabicPrayers, countdown, localDate, nextPrayer, type Prayer, type Schedule } from './prayers'
 import { prayerArtwork } from './prayerArtwork'
 import locationIcon from './assets/lucide-map-pin.svg'
-import settingsIcon from './assets/lucide-settings.svg'
 
 type Props = {
   ar: boolean
@@ -11,11 +10,10 @@ type Props = {
   now: number
   offline: boolean
   loading: boolean
-  settings: () => void
   retry: () => void
 }
 
-export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loading, settings, retry }: Props) {
+export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loading, retry }: Props) {
   const today = localDate(now, timezone)
   const prayers = schedule.prayers.filter((prayer) => prayer.date === today)
   const next = nextPrayer(schedule, now, timezone)
@@ -27,9 +25,6 @@ export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loadin
     <div className="prayer-toolbar">
       <span className="prayer-city" title={city}><img src={locationIcon} alt="" /><bdi>{city}</bdi></span>
       <time className="caption local-time" dir="ltr">{localTime}</time>
-      <button type="button" className="icon" onClick={settings} aria-label={ar ? 'الإعدادات' : 'Settings'}>
-        <img src={settingsIcon} alt="" />
-      </button>
     </div>
 
     {next ? <section className="prayer-hero">
