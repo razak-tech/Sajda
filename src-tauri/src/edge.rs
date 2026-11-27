@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::{sync::Mutex, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
+const SIDE_PANEL_HEIGHT: f64 = 408.0;
+
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EdgeMode {
@@ -131,6 +133,23 @@ fn trigger_size(
     }
 }
 
+fn side_panel_offset(
+    work_height: u32,
+    panel_height: u32,
+    surface_height: u32,
+    position: f64,
+) -> i32 {
+    let position = if position.is_finite() {
+        position.clamp(0.0, 100.0)
+    } else {
+        50.0
+    };
+    let travel = work_height.saturating_sub(panel_height);
+    let panel_top = (f64::from(travel) * position / 100.0).round() as i32;
+    // The hover strip remains centered on the panel it opens.
+    panel_top + (panel_height.saturating_sub(surface_height) / 2) as i32
+}
+
 #[cfg(windows)]
 pub fn suppress_window_border(window: &WebviewWindow) {
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DwmSetWindowAttribute};
@@ -157,8 +176,8 @@ fn set_edge_bounds(
     use windows_sys::Win32::{
         Foundation::RECT,
         UI::WindowsAndMessaging::{
-            GetWindowRect, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOOWNERZORDER, SWP_NOZORDER,
-            SetWindowPos,
+            GetWindowRect, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOOWNERZORDER, SWP_NOSIZE,
+            SWP_NOZORDER, SetWindowPos,
         },
     };
 
@@ -166,17 +185,22 @@ fn set_edge_bounds(
     let mut bounds = RECT::default();
     let width = size.width as i32;
     let height = size.height as i32;
-    if unsafe { GetWindowRect(handle, &mut bounds) } != 0
-        && bounds.left == origin.x
-        && bounds.top == origin.y
+    let same_size = unsafe { GetWindowRect(handle, &mut bounds) } != 0
         && bounds.right - bounds.left == width
-        && bounds.bottom - bounds.top == height
-    {
+        && bounds.bottom - bounds.top == height;
+    if same_size && bounds.left == origin.x && bounds.top == origin.y {
         return Ok(());
     }
 
-    // Update both bounds together and discard pixels from the previous window size.
-    let flags = SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOOWNERZORDER | SWP_NOZORDER;
+    // Keep the live surface for a position-only move, and discard stale pixels when resizing.
+    let flags = SWP_NOACTIVATE
+        | SWP_NOOWNERZORDER
+        | SWP_NOZORDER
+        | if same_size {
+            SWP_NOSIZE
+        } else {
+            SWP_NOCOPYBITS
+        };
     if unsafe {
         SetWindowPos(
             handle,
@@ -211,6 +235,7 @@ pub fn edge_layout(
     mode: EdgeMode,
     hover_size: HoverSize,
     trigger_thickness: u32,
+    vertical_position: f64,
     interactive: bool,
     track_hover: bool,
 ) -> Result<Option<PhysicalSize<u32>>, String> {
@@ -236,7 +261,7 @@ pub fn edge_layout(
         };
         let size = match mode {
             EdgeMode::Alert => scaled(400.0, 98.0),
-            EdgeMode::Panel if side => scaled(336.0, 408.0),
+            EdgeMode::Panel if side => scaled(336.0, SIDE_PANEL_HEIGHT),
             EdgeMode::Panel => scaled(628.0, 300.0),
             _ => trigger_size(side, hover_size, trigger_thickness, scale),
         };
@@ -246,9 +271,20 @@ pub fn edge_layout(
         );
         let dx = (area.size.width - size.width) as i32;
         let dy = (area.size.height - size.height) as i32;
+        let side_y = if side && matches!(mode, EdgeMode::Handle | EdgeMode::Panel) {
+            let panel_height = scaled(0.0, SIDE_PANEL_HEIGHT).height.min(area.size.height);
+            side_panel_offset(
+                area.size.height,
+                panel_height,
+                size.height,
+                vertical_position,
+            )
+        } else {
+            dy / 2
+        };
         let (x, y) = match edge.as_str() {
-            "left" => (0, dy / 2),
-            "right" => (dx, dy / 2),
+            "left" => (0, side_y),
+            "right" => (dx, side_y),
             "off" => (dx, dy),
             _ => (dx / 2, 0),
         };
@@ -316,5 +352,15 @@ mod tests {
         assert!(!region(HoverSize::Small).contains(cursor));
         assert!(region(HoverSize::Large).contains(cursor));
         assert!(!region(HoverSize::Large).contains(PhysicalPosition::new(-1917.0, 320.0)));
+    }
+
+    #[test]
+    fn side_panel_and_hover_strip_share_the_vertical_anchor() {
+        for (position, panel_top) in [(0.0, 0), (50.0, 336), (100.0, 672)] {
+            assert_eq!(side_panel_offset(1080, 408, 408, position), panel_top);
+            assert_eq!(side_panel_offset(1080, 408, 110, position), panel_top + 149);
+        }
+        assert_eq!(side_panel_offset(250, 250, 110, 100.0), 70);
+        assert_eq!(side_panel_offset(1080, 408, 408, f64::NAN), 336);
     }
 }

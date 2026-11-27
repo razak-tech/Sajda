@@ -26,6 +26,8 @@ const retractDuration = 200
 const relocationRetract = 150
 const relocationPause = 225
 const relocationReveal = 260
+const verticalMoveDuration = 160
+const positionPresets = [0, 50, 100] as const
 type EdgeSound = 'expand' | 'retract' | 'tab' | 'tick' | 'slide' | 'press' | 'select' | 'enable' | 'disable'
 type ScreenEdge = Exclude<(typeof edges)[number], 'off'>
 type Relocation = {
@@ -34,11 +36,17 @@ type Relocation = {
   phase: 'retracting' | 'relocating' | 'revealing'
 }
 
+function isSideEdge(edge: string) {
+  return edge === 'left' || edge === 'right'
+}
+
 function edgePreferences() {
   const savedThickness = Number(localStorage.getItem('sajda.edge.trigger-thickness') ?? 3)
   const savedDelay = Number(localStorage.getItem('sajda.edge.delay') ?? 180)
+  const savedPosition = Number(localStorage.getItem('sajda.edge.vertical-position') ?? 50)
   return {
     position: edges.find((value) => value === localStorage.getItem('sajda.edge')) ?? 'right',
+    verticalPosition: Number.isInteger(savedPosition) ? Math.max(0, Math.min(100, savedPosition)) : 50,
     radius: radii.find((value) => value === Number(localStorage.getItem('sajda.edge.radius'))) ?? 14,
     delay: Number.isInteger(savedDelay) && savedDelay >= 0 && savedDelay <= maxDelay && savedDelay % delayStep === 0
       ? savedDelay : 180,
@@ -49,8 +57,11 @@ function edgePreferences() {
 }
 
 type EdgePrefs = ReturnType<typeof edgePreferences>
+type EdgeSettingsSection = 'position' | 'shape' | 'trigger' | 'response' | 'sounds'
 
-function SegmentedSlider({ id, label, description, min, max, step, value, valueText, scale, change, tick, slide, stop }: {
+function SegmentedSlider({
+  id, label, description, min, max, step, value, valueText, scale, presets, change, tick, slide, stop, onDragChange,
+}: {
   id: string
   label: string
   description: string
@@ -60,10 +71,12 @@ function SegmentedSlider({ id, label, description, min, max, step, value, valueT
   value: number
   valueText: string
   scale: readonly [string, string, string]
+  presets?: readonly [number, number, number]
   change: (value: number) => void
   tick: () => void
   slide: () => void
   stop: () => void
+  onDragChange?: (dragging: boolean) => void
 }) {
   const progress = (value - min) / (max - min)
   const filled = Math.round(progress * sliderMarks)
@@ -81,6 +94,7 @@ function SegmentedSlider({ id, label, description, min, max, step, value, valueT
     if (drag.current?.pointer !== pointer) return
     if (drag.current.moved || canceled) stop()
     drag.current = null
+    onDragChange?.(false)
   }
 
   return <div className="edge-control">
@@ -103,6 +117,7 @@ function SegmentedSlider({ id, label, description, min, max, step, value, valueT
             pointer: event.pointerId, start: event.clientX, previous: event.clientX, left, right, changes: 0, moved: false,
           }
           event.currentTarget.setPointerCapture(event.pointerId)
+          onDragChange?.(true)
         }}
         onPointerMove={(event) => {
           const active = drag.current
@@ -130,87 +145,98 @@ function SegmentedSlider({ id, label, description, min, max, step, value, valueT
           else tick()
         }} />
     </div>
-    <div className="edge-scale caption" aria-hidden="true">
-      {scale.map((caption, index) =>
-        <bdi key={caption} data-nearest={index === Math.round(progress * 2)}>{caption}</bdi>)}
+    <div className="edge-scale caption" aria-hidden={presets ? undefined : true}>
+      {scale.map((caption, index) => presets
+        ? <button type="button" key={caption} data-ui-sound="none"
+          data-nearest={index === Math.round(progress * 2)} aria-pressed={value === presets[index]}
+          onClick={() => {
+            if (value === presets[index]) return
+            change(presets[index])
+            tick()
+          }}><bdi>{caption}</bdi></button>
+        : <bdi key={caption} data-nearest={index === Math.round(progress * 2)}>{caption}</bdi>)}
     </div>
   </div>
 }
 
-function EdgePicker({ ar, prefs, visibleEdge, moving, onChange, tick, slide, stopTick }: {
+function EdgePicker({ section, ar, prefs, visibleEdge, moving, onChange, onPositionDrag, tick, slide, stopTick }: {
+  section: EdgeSettingsSection
   ar: boolean
   prefs: EdgePrefs
   visibleEdge: ScreenEdge
   moving: boolean
   onChange: (prefs: EdgePrefs) => void
+  onPositionDrag: (dragging: boolean) => void
   tick: () => void
   slide: () => void
   stopTick: () => void
 }) {
-  const soundsLabel = ar ? 'أصوات الحافة' : 'Edge sounds'
-  const delayLabel = prefs.delay === 0 ? (ar ? 'فوري' : 'Instant') : `${prefs.delay} ${ar ? 'مللي ثانية' : 'ms'}`
   function save(key: string, value: string) {
     localStorage.setItem(key, value)
     onChange(edgePreferences())
   }
-  return <>
-    <section className="settings-group" aria-labelledby="settings-edge">
-      <h2 id="settings-edge">{ar ? 'موضع الحافة' : 'Position'}</h2>
-      <div className="settings-card">
-        <div className="edge-control">
-          <strong id="edge-position-label">{ar ? 'موضع لوحة سجدة' : 'Edge placement'}</strong>
-          <p className="caption">{ar ? 'اختر الحافة التي تظهر منها لوحة سجدة.' : 'Choose where the Sajda panel opens.'}</p>
-          <div className="edge-options" role="group" aria-labelledby="edge-position-label">
-            {edges.map((value, index) => <button key={value} aria-pressed={prefs.position === value} aria-disabled={moving}
-              data-ui-sound={value === 'off' ? 'disable' : value !== visibleEdge ? 'none' : 'enable'}
-              onClick={() => {
-                if (!moving && value !== prefs.position) save('sajda.edge', value)
-              }}>{ar ? labels[index] : value}</button>)}
-          </div>
+  if (section === 'position') {
+    const percent = new Intl.NumberFormat(ar ? 'ar' : 'en', { style: 'percent' })
+    return <>
+      <div className="edge-control">
+        <strong id="edge-position-label">{ar ? 'موضع الحافة' : 'Edge'}</strong>
+        <p className="caption">{ar ? 'اختر الحافة التي تظهر منها لوحة سجدة.' : 'Choose where the Sajda panel opens.'}</p>
+        <div className="edge-options" role="group" aria-labelledby="edge-position-label">
+          {edges.map((value, index) => <button key={value} aria-pressed={prefs.position === value} aria-disabled={moving}
+            data-ui-sound={value === 'off' ? 'disable' : value !== visibleEdge ? 'none' : 'enable'}
+            onClick={() => {
+              if (!moving && value !== prefs.position) save('sajda.edge', value)
+            }}>{ar ? labels[index] : value}</button>)}
         </div>
-        <label className="sound-choice"><strong>{ar ? 'استدارة الزوايا' : 'Corner radius'}</strong>
-          <select value={prefs.radius} onChange={(event) => save('sajda.edge.radius', event.target.value)}>
-            {radii.map((value) => <option key={value} value={value}>{value} px</option>)}
-          </select>
-        </label>
       </div>
-    </section>
-    <section className="settings-group" aria-labelledby="settings-hover">
-      <h2 id="settings-hover">{ar ? 'التفعيل بالتحويم' : 'Hover activation'}</h2>
-      <div className="settings-card">
-        <div className="edge-control">
-          <strong id="hover-area-label">{ar ? 'حجم منطقة التحويم' : 'Hover area size'}</strong>
-          <p className="caption">{ar ? 'طول منطقة التحويم على امتداد الحافة.' : 'Length of the hover area along the screen edge.'}</p>
-          <div className="edge-options" role="group" aria-labelledby="hover-area-label">
-            {hoverSizes.map(({ value, en, ar: label }) => <button key={value}
-              aria-pressed={prefs.hoverSize === value} onClick={() => save('sajda.edge.hover-size', value)}>
-              {ar ? label : en}
-            </button>)}
-          </div>
+      {isSideEdge(prefs.position) && <SegmentedSlider id="edge-vertical-position" label={ar ? 'الموضع العمودي' : 'Vertical Position'}
+        description={ar ? 'حرّك اللوحة لأعلى أو لأسفل على حافة الشاشة.' : 'Move the panel up or down along the screen edge.'}
+        min={0} max={100} step={1} value={prefs.verticalPosition} valueText={percent.format(prefs.verticalPosition / 100)}
+        scale={[percent.format(0), ar ? 'الوسط' : 'Center', percent.format(1)]} presets={positionPresets}
+        change={(value) => save('sajda.edge.vertical-position', String(value))}
+        tick={tick} slide={slide} stop={stopTick} onDragChange={onPositionDrag} />}
+    </>
+  }
+  if (section === 'shape') {
+    return <label className="sound-choice"><strong>{ar ? 'استدارة الزوايا' : 'Corner Radius'}</strong>
+      <select value={prefs.radius} onChange={(event) => save('sajda.edge.radius', event.target.value)}>
+        {radii.map((value) => <option key={value} value={value}>{value} px</option>)}
+      </select>
+    </label>
+  }
+  if (section === 'trigger') {
+    return <>
+      <div className="edge-control">
+        <strong id="hover-area-label">{ar ? 'حجم منطقة التفعيل' : 'Trigger Area Size'}</strong>
+        <p className="caption">{ar ? 'طول منطقة التحويم على امتداد الحافة.' : 'Length of the hover area along the screen edge.'}</p>
+        <div className="edge-options" role="group" aria-labelledby="hover-area-label">
+          {hoverSizes.map(({ value, en, ar: label }) => <button key={value}
+            aria-pressed={prefs.hoverSize === value} onClick={() => save('sajda.edge.hover-size', value)}>
+            {ar ? label : en}
+          </button>)}
         </div>
-        <SegmentedSlider id="edge-trigger" label={ar ? 'سماكة شريط التفعيل' : 'Edge trigger thickness'}
-          description={ar ? 'سماكة منطقة التفعيل بالبكسل الفعلي.' : 'Thickness of the trigger area in physical pixels.'}
-          min={minTrigger} max={maxTrigger} step={1} value={prefs.triggerThickness}
-          valueText={ar ? `${prefs.triggerThickness} بكسل` : `${prefs.triggerThickness} px`}
-          scale={ar ? ['1 بكسل', 'الوسط', '12 بكسل'] : ['1 px', 'Center', '12 px']}
-          change={(value) => save('sajda.edge.trigger-thickness', String(value))} tick={tick} slide={slide} stop={stopTick} />
-        <SegmentedSlider id="edge-delay" label={ar ? 'تأخير الفتح' : 'Open delay'}
-          description={ar ? 'مدة بقاء المؤشر على الحافة قبل فتح اللوحة.' : 'How long the pointer must stay at the edge before the panel opens.'}
-          min={0} max={maxDelay} step={delayStep} value={prefs.delay} valueText={delayLabel}
-          scale={ar ? ['فوري', '500 مللي ثانية', '1000 مللي ثانية'] : ['Instant', '500 ms', '1000 ms']}
-          change={(value) => save('sajda.edge.delay', String(value))} tick={tick} slide={slide} stop={stopTick} />
       </div>
-    </section>
-    <section className="settings-group" aria-labelledby="settings-edge-sounds">
-      <h2 id="settings-edge-sounds">{ar ? 'الصوت' : 'Sound'}</h2>
-      <div className="settings-card">
-        <label className="sound-choice" data-sound-preference><strong>{soundsLabel}</strong>
-          <Switch label={soundsLabel} checked={prefs.sounds}
-            change={(enabled) => save('sajda.edge.sounds', String(enabled))} />
-        </label>
-      </div>
-    </section>
-  </>
+      <SegmentedSlider id="edge-trigger" label={ar ? 'سماكة شريط التفعيل' : 'Trigger Thickness'}
+        description={ar ? 'سماكة منطقة التفعيل بالبكسل الفعلي.' : 'Thickness of the trigger area in physical pixels.'}
+        min={minTrigger} max={maxTrigger} step={1} value={prefs.triggerThickness}
+        valueText={ar ? `${prefs.triggerThickness} بكسل` : `${prefs.triggerThickness} px`}
+        scale={ar ? ['1 بكسل', 'الوسط', '12 بكسل'] : ['1 px', 'Center', '12 px']}
+        change={(value) => save('sajda.edge.trigger-thickness', String(value))} tick={tick} slide={slide} stop={stopTick} />
+    </>
+  }
+  if (section === 'response') {
+    const delayLabel = prefs.delay === 0 ? (ar ? 'فوري' : 'Instant') : `${prefs.delay} ${ar ? 'مللي ثانية' : 'ms'}`
+    return <SegmentedSlider id="edge-delay" label={ar ? 'تأخير الفتح' : 'Open Delay'}
+      description={ar ? 'مدة بقاء المؤشر على الحافة قبل فتح اللوحة.' : 'How long the pointer must stay at the edge before the panel opens.'}
+      min={0} max={maxDelay} step={delayStep} value={prefs.delay} valueText={delayLabel}
+      scale={ar ? ['فوري', '500 مللي ثانية', '1000 مللي ثانية'] : ['Instant', '500 ms', '1000 ms']}
+      change={(value) => save('sajda.edge.delay', String(value))} tick={tick} slide={slide} stop={stopTick} />
+  }
+  const soundsLabel = ar ? 'أصوات الحافة' : 'Edge Sound'
+  return <label className="sound-choice" data-sound-preference><strong>{soundsLabel}</strong>
+    <Switch label={soundsLabel} checked={prefs.sounds}
+      change={(enabled) => save('sajda.edge.sounds', String(enabled))} />
+  </label>
 }
 
 type EdgeHover = { mode: 'handle' | 'panel'; inside: boolean }
@@ -226,7 +252,7 @@ type EdgeProps = {
   showSettings: () => void
   showPrayers: () => void
   back: (() => void) | undefined
-  renderWorkspace: (edgeSettings: ReactNode, playTab: () => void) => ReactNode
+  renderWorkspace: (renderEdgeSettings: (section: EdgeSettingsSection) => ReactNode, playTab: () => void) => ReactNode
   renderPrayers: (now: number) => ReactNode
 }
 
@@ -238,6 +264,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const [pinned, setPinned] = useState(!isTauri())
   const [activation, setActivation] = useState(0)
   const [closing, setClosing] = useState(false)
+  const [verticalDragging, setVerticalDragging] = useState(false)
+  const [verticalMoving, setVerticalMoving] = useState(false)
   const [paintedMode, setPaintedMode] = useState<EdgeMode>('hidden')
   const [relocation, setRelocation] = useState<Relocation | null>(null)
   const [pointer, setPointer] = useState<EdgeHover | null>(null)
@@ -249,7 +277,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const sliderSoundSentAt = useRef({ tick: -Infinity, slide: -Infinity })
   const soundSequence = useRef(Math.floor(performance.timeOrigin * 1_000))
   const settingsPointerEntered = useRef(false)
-  const { hoverSize, triggerThickness } = prefs
+  const appliedVerticalPosition = useRef(prefs.verticalPosition)
+  const { hoverSize, triggerThickness, verticalPosition } = prefs
   const phase = relocation?.phase
   const sendSound = useCallback((effect: EdgeSound | null) => {
     if (isTauri()) void invoke('edge_sound', { effect, sequence: ++soundSequence.current }).catch(() => undefined)
@@ -270,6 +299,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   }, [prefs.sounds, sendSound])
   const collapse = useCallback(() => {
     setClosing(false)
+    setVerticalDragging(false)
+    setVerticalMoving(false)
     open(false)
     setPointer(null)
   }, [])
@@ -278,6 +309,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   }
   function navigate(changeView: () => void) {
     setClosing(false)
+    setVerticalDragging(false)
     changeView()
   }
   const handleAction = useEffectEvent((action: EdgeAction | null) => {
@@ -316,6 +348,10 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     const currentEdge = prefs.position === 'off' ? lastEdge : prefs.position
     if (next.position !== 'off' && next.position !== currentEdge) {
       setRelocation({ from: currentEdge, previousPosition: prefs.position, phase: 'retracting' })
+    }
+    if (next.verticalPosition !== prefs.verticalPosition) {
+      settingsPointerEntered.current = false
+      setVerticalMoving(true)
     }
     setPrefs(next)
     if (next.position !== 'off') setLastEdge(next.position)
@@ -357,19 +393,57 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     return ()=>clearTimeout(id)
   },[alert])
   const previousPaintedMode = useEffectEvent(() => paintedMode)
+  const verticalMovePending = useEffectEvent(() => verticalMoving)
   useEffect(() => {
     if (phase && relocation?.phase !== 'relocating') return
 
-    const layOutWindow = () => isTauri()
-      ? invoke<ViewportSize | null>('edge_layout', { edge, mode, hoverSize, triggerThickness, interactive, trackHover })
-      : Promise.resolve(null)
+    const layOutWindow = (position = verticalPosition) => {
+      appliedVerticalPosition.current = position
+      return isTauri()
+        ? invoke<ViewportSize | null>('edge_layout', {
+          edge, mode, hoverSize, triggerThickness, interactive, trackHover, verticalPosition: position,
+        })
+        : Promise.resolve(null)
+    }
 
     const previous = previousPaintedMode()
     const changingMode = isTauri() && previous !== mode
     if (!relocation && (!changingMode || mode === 'hidden')) {
       if (mode === 'hidden' && previous !== 'hidden') setPaintedMode('hidden')
-      void layOutWindow().catch(() => undefined)
-      return
+      let disposed = false
+      let nextFrame = 0
+      let idle: number | undefined
+      const start = appliedVerticalPosition.current
+      const animate = isTauri() && mode === 'panel' && isSideEdge(edge) && !verticalDragging
+        && start !== verticalPosition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const startTime = performance.now()
+
+      function finishPreview() {
+        if (disposed || !verticalMovePending()) return
+        // Let the native hover tracker sample the settled bounds before re-arming dismissal.
+        idle = window.setTimeout(() => setVerticalMoving(false), 60)
+      }
+
+      async function moveFrame(time: number) {
+        const progress = animate ? Math.min(1, (time - startTime) / verticalMoveDuration) : 1
+        const position = progress === 1 ? verticalPosition
+          : start + (verticalPosition - start) * (1 - (1 - progress) ** 3)
+        try {
+          await layOutWindow(position)
+          if (!disposed && progress < 1) nextFrame = requestAnimationFrame(moveFrame)
+          else finishPreview()
+        } catch {
+          finishPreview()
+        }
+      }
+
+      if (animate) nextFrame = requestAnimationFrame(moveFrame)
+      else void moveFrame(startTime)
+      return () => {
+        disposed = true
+        cancelAnimationFrame(nextFrame)
+        clearTimeout(idle)
+      }
     }
 
     if (changingMode) setPaintedMode('hidden')
@@ -431,7 +505,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       cancelAnimationFrame(paint)
       if (waitForResize) window.removeEventListener('resize', waitForResize)
     }
-  }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase])
+  }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase, verticalDragging, verticalPosition])
   const showPanel = useCallback(() => {
     setClosing(false)
     open(true)
@@ -460,8 +534,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     return () => clearTimeout(timer)
   }, [closing, phase])
   useEffect(() => {
-    if (!settingsWorkspace || phase) settingsPointerEntered.current = false
-    if (!canPaint || closing || phase || pointer?.mode !== mode || !trackHover) return
+    if (!settingsWorkspace || phase || verticalDragging || verticalMoving) settingsPointerEntered.current = false
+    if (!canPaint || closing || phase || verticalDragging || verticalMoving || pointer?.mode !== mode || !trackHover) return
     if (mode === 'panel' && settingsWorkspace) {
       // Wait for entry when Settings was opened from the tray or moved to another edge.
       if (pointer.inside) settingsPointerEntered.current = true
@@ -473,7 +547,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       : mode === 'panel' && !pointer.inside ? window.setTimeout(() => setClosing(true), exitGrace)
       : undefined
     return () => clearTimeout(timer)
-  }, [pointer, mode, interactive, canPaint, closing, phase, prefs.delay, showPanel, settingsWorkspace, trackHover])
+  }, [pointer, mode, interactive, canPaint, closing, phase, prefs.delay, showPanel, settingsWorkspace, trackHover,
+    verticalDragging, verticalMoving])
   const alertName = alert && (ar ? arabicPrayers[alert.name] : alert.name)
   const reminder = alert && <button type="button" className={'reminder ' + alert.name} onClick={() => notify(null)}
     aria-label={ar ? `إغلاق تذكير ${alertName}، ${alert.time}` : `Dismiss ${alertName} reminder, ${alert.time}`}>
@@ -522,8 +597,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       {reminder && <div className="edge-notice" role="status">{reminder}</div>}
       <div ref={content} key={view} tabIndex={settingsView ? undefined : 0}
         className={`panel-content ${settingsView ? 'settings-content' : workspace ? 'workspace-content view-content' : 'view-content'}`}>
-        {workspace ? renderWorkspace(<EdgePicker ar={ar} prefs={prefs} visibleEdge={edge === 'off' ? lastEdge : edge}
-          moving={Boolean(phase)} onChange={updatePrefs}
+        {workspace ? renderWorkspace((section) => <EdgePicker section={section} ar={ar} prefs={prefs} visibleEdge={edge === 'off' ? lastEdge : edge}
+          moving={Boolean(phase)} onChange={updatePrefs} onPositionDrag={setVerticalDragging}
           tick={() => playEdgeSound('tick')} slide={() => playEdgeSound('slide')} stopTick={stopSliderSound} />, () => playEdgeSound('tab'))
           : renderPrayers(now)}
       </div>
