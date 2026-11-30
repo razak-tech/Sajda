@@ -48,8 +48,8 @@ export function prayerTimeOffset(prayers: Occurrence[], next: Occurrence, now: n
     const overnight = previous.name === 'Isha' && next.name === 'Fajr'
     const showElapsed = overnight ? elapsedMs <= 4 * 60 * 60 * 1000 : elapsedMs < remainingMs
     if (showElapsed) {
-      return { text: `+ ${formatDuration(Math.floor(elapsedMs / 1000))}`, mode: 'elapsed' as const }
+      return { prayer: previous, text: `+ ${formatDuration(Math.floor(elapsedMs / 1000))}`, mode: 'elapsed' as const }
     }
   }
-  return { text: `- ${formatDuration(Math.max(0, Math.ceil(remainingMs / 1000)))}`, mode: 'remaining' as const }
+  return { prayer: next, text: `- ${formatDuration(Math.max(0, Math.ceil(remainingMs / 1000)))}`, mode: 'remaining' as const }
 }
