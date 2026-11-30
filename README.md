@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img src=".github/readme/install.png" width="322" alt="Build the Windows installer"></a>
+  <a href="https://github.com/razak-tech/Sajda/releases/download/v1.0.0/Sajda_1.0.0_x64-setup.exe"><img src=".github/readme/install.png" width="322" alt="Download the Windows x64 installer"></a>
   &nbsp;
   <a href="#preview"><img src=".github/readme/preview.png" width="322" alt="See the Sajda preview"></a>
 </p>
@@ -26,6 +26,30 @@
   <img src=".github/readme/status-platform.png" width="119" alt="Platform Windows">
   <img src=".github/readme/status-languages.png" width="150" alt="Languages English and Arabic">
 </p>
+
+<a name="preview"></a>
+<h2>Sajda in action</h2>
+
+<p align="center">
+  <img src=".github/readme/sajda-prayers.png" width="800" alt="Sajda's top edge panel in the Midnight theme, showing the Maghrib countdown and the five daily prayer times for Paris">
+</p>
+
+<p align="center"><sub>Top edge panel · Midnight theme · Sample prayer times</sub></p>
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src=".github/readme/sajda-arabic.png" width="375" alt="Sajda's side panel in Arabic with the Sand theme"><br>
+      <strong>Arabic side panel</strong><br>
+      <sub>Prayer names and controls follow the Arabic reading direction.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src=".github/readme/sajda-settings.png" width="375" alt="Appearance settings showing the display selector and screen edge controls"><br>
+      <strong>Display and edge settings</strong><br>
+      <sub>Choose a monitor and where the panel opens.</sub>
+    </td>
+  </tr>
+</table>
 
 <blockquote>
   <p><strong>Offline use.</strong> Once Sajda has downloaded your city's prayer times, you can use the saved schedule offline while it still covers the current date.</p>
@@ -52,17 +76,10 @@
     <td width="33%" align="center" valign="top">
       <img src=".github/readme/card-reminder.png" width="50" alt=""><br>
       <strong>Get a reminder</strong><br>
-      <sub>See an illustrated alert and choose Chime, Soft, or Silent.</sub>
+      <sub>See an illustrated alert and choose or preview your reminder sound.</sub>
     </td>
   </tr>
 </table>
-
-<a name="preview"></a>
-<h2>Preview</h2>
-
-<p>Sajda uses a different illustration for each prayer in the countdown and reminder cards. Here is the artwork for Maghrib.</p>
-
-<p align="center"><img src="src/assets/prayer-maghrib-banner.webp" width="950" alt="Maghrib artwork from Sajda"></p>
 
 <a name="features"></a>
 <h2>Features</h2>
