@@ -8,13 +8,11 @@ import { PrayerPanel } from './PrayerPanel'
 import { StartupSwitch } from './StartupSwitch'
 import { cityLabel, type City, type Language } from './cities'
 import type { Schedule } from './prayers'
-import lightIcon from './assets/lucide-sun.svg'
-import darkIcon from './assets/lucide-moon.svg'
+import { themes, type Theme } from './themes'
 
 type View = 'prayers' | 'setup' | 'startup' | 'settings' | 'picker' | 'setup-load' | 'change-load'
 type Location = { city: City; schedule: Schedule }
 type Sound = 'chime' | 'soft' | 'silent'
-type Theme = 'light' | 'dark'
 const settingsSections = [
   { id: 'appearance', en: 'Appearance', ar: 'المظهر' },
   { id: 'behavior', en: 'Behavior', ar: 'السلوك' },
@@ -47,8 +45,8 @@ export function App() {
   const [language, setLanguage] = useState<Language>('en')
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('sajda.theme')
-    if (saved === 'light' || saved === 'dark') return saved
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    return themes.find(({ id }) => id === saved)?.id
+      ?? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   })
   const [active, setActive] = useState<Location | null>(null)
   const [candidate, setCandidate] = useState<City | null>(null)
@@ -73,6 +71,7 @@ export function App() {
   const detectLabel = ar ? 'اكتشاف مدينتي تلقائيًا' : 'Detect my city automatically'
   const cancelLabel = ar ? 'إلغاء' : 'Cancel'
   const sectionIndex = settingsSections.findIndex(({ id }) => id === settingsSection)
+  const selectedTheme = themes.find(({ id }) => id === theme) ?? themes[0]
 
   function selectSettingsSection(section: SettingsSection, playTab: () => void) {
     if (section === settingsSection) return
@@ -268,9 +267,9 @@ export function App() {
 
   return <Edge ar={ar} ready={ready} hasLocation={Boolean(active)} view={view} theme={theme} back={back}
     showSettings={showSettings} showPrayers={showPrayers}
-    renderPrayers={(now) => active && <PrayerPanel ar={ar}
+    renderPrayers={(now, openSettings) => active && <PrayerPanel ar={ar}
       city={cityLabel(active.city, language)} timezone={active.city.timezone} schedule={active.schedule}
-      now={now} offline={offline}
+      now={now} offline={offline} openSettings={openSettings}
       loading={refreshing} retry={() => void invoke('refresh_schedule').catch(() => undefined)} />}
     renderWorkspace={(renderEdgeSettings, playTab) => <>
     {preferenceError && <p className="notice error" role="alert">
@@ -326,16 +325,22 @@ export function App() {
           <div className="settings-groups view-content">
             {settingsSection === 'appearance' && <>
               <SettingsGroup title={ar ? 'السمة' : 'Theme'}>
-                <div className="theme-options">
-                  {(['light', 'dark'] as const).map((option) => <button key={option} aria-pressed={theme === option}
-                    onClick={() => {
-                      localStorage.setItem('sajda.theme', option)
-                      setTheme(option)
-                    }}>
-                    <img src={option === 'light' ? lightIcon : darkIcon} alt="" />
-                    {option === 'light' ? (ar ? 'فاتح' : 'Light') : (ar ? 'داكن' : 'Dark')}
-                  </button>)}
-                </div>
+                <details className="theme-picker">
+                  <summary>
+                    <span className="theme-swatch" data-theme={theme} aria-hidden="true" />
+                    <span>{ar ? selectedTheme.ar : selectedTheme.en}</span>
+                  </summary>
+                  <div className="theme-options">
+                    {themes.map(({ id, en, ar: label }) => <button type="button" key={id} aria-pressed={theme === id}
+                      onClick={() => {
+                        localStorage.setItem('sajda.theme', id)
+                        setTheme(id)
+                      }}>
+                      <span className="theme-swatch" data-theme={id} aria-hidden="true" />
+                      {ar ? label : en}
+                    </button>)}
+                  </div>
+                </details>
               </SettingsGroup>
               <SettingsGroup title={ar ? 'الموضع' : 'Position'}>{renderEdgeSettings('position')}</SettingsGroup>
               <SettingsGroup title={ar ? 'الشكل' : 'Shape'}>{renderEdgeSettings('shape')}</SettingsGroup>

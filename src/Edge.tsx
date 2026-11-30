@@ -5,6 +5,7 @@ import { arabicPrayers, type Occurrence } from './prayers'
 import { prayerArtwork } from './prayerArtwork'
 import { Chrome } from './Chrome'
 import { Switch } from './Switch'
+import type { Theme } from './themes'
 
 const edges = ['top', 'left', 'right', 'off'] as const
 const labels = ['أعلى', 'يسار', 'يمين', 'إيقاف']
@@ -260,12 +261,12 @@ type EdgeProps = {
   ready: boolean
   hasLocation: boolean
   view: string
-  theme: 'light' | 'dark'
+  theme: Theme
   showSettings: () => void
   showPrayers: () => void
   back: (() => void) | undefined
   renderWorkspace: (renderEdgeSettings: (section: EdgeSettingsSection) => ReactNode, playTab: () => void) => ReactNode
-  renderPrayers: (now: number) => ReactNode
+  renderPrayers: (now: number, openSettings: () => void) => ReactNode
 }
 
 export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPrayers,
@@ -603,16 +604,15 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
           close()
         }
       }}>
-      <Chrome ar={ar} settings={settingsWorkspace}
-        openSettings={showingPrayers ? () => navigate(showSettings) : undefined}
-        close={settingsWorkspace ? () => navigate(showPrayers) : close} />
+      {workspace && <Chrome ar={ar} settings={settingsWorkspace}
+        close={settingsWorkspace ? () => navigate(showPrayers) : close} />}
       {reminder && <div className="edge-notice" role="status">{reminder}</div>}
       <div ref={content} key={view} tabIndex={settingsView ? undefined : 0}
-        className={`panel-content ${settingsView ? 'settings-content' : workspace ? 'workspace-content view-content' : 'view-content'}`}>
+        className={`panel-content ${settingsView ? 'settings-content' : workspace ? 'workspace-content view-content' : 'prayer-content view-content'}`}>
         {workspace ? renderWorkspace((section) => <EdgePicker section={section} ar={ar} prefs={prefs} visibleEdge={edge === 'off' ? lastEdge : edge}
           moving={Boolean(phase)} onChange={updatePrefs} onPositionDrag={setVerticalDragging}
           tick={() => playEdgeSound('tick')} slide={() => playEdgeSound('slide')} stopTick={stopSliderSound} />, () => playEdgeSound('tab'))
-          : renderPrayers(now)}
+          : renderPrayers(now, () => navigate(showSettings))}
       </div>
     </main>}
     {mode==='alert' && canPaint && <div className="toast" role="status">{reminder}</div>}
