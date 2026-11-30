@@ -25,24 +25,18 @@
 
 ## Preview
 
-<table>
-  <tr>
-    <td align="center" width="50%" valign="top">
-      <img src=".github/readme/sajda-hover.gif" width="420" alt="The prayer panel slides into view when the pointer reaches the right edge"><br>
-      <strong>Hover to see prayer times</strong>
-    </td>
-    <td align="center" width="50%" valign="top">
-      <img src=".github/readme/sajda-themes.gif" width="420" alt="Switching between appearance themes in Sajda settings"><br>
-      <strong>Switch themes</strong>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <img src=".github/readme/sajda-edge-placement.gif" width="840" alt="Sajda moves between the right, left, and top edges as the edge setting changes"><br>
-      <strong>Move the panel to another edge</strong>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src=".github/readme/sajda-hover.gif" width="47%" alt="The prayer panel slides into view when the pointer reaches the right edge">
+  &nbsp;
+  <img src=".github/readme/sajda-themes.gif" width="47%" alt="Switching between appearance themes in Sajda settings">
+  <br>
+  <strong>Hover to see prayer times · Switch themes</strong>
+</p>
+
+<p align="center">
+  <img src=".github/readme/sajda-edge-placement.gif" width="96%" alt="Sajda moves between the right, left, and top edges as the edge setting changes"><br>
+  <strong>Move the panel to another edge</strong>
+</p>
 
 ## Install on Windows
 
