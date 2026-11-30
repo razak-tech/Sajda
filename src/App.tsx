@@ -12,7 +12,20 @@ import { themes, type Theme } from './themes'
 
 type View = 'prayers' | 'setup' | 'startup' | 'settings' | 'picker' | 'setup-load' | 'change-load'
 type Location = { city: City; schedule: Schedule }
-type Sound = 'chime' | 'soft' | 'silent'
+const reminderSounds = [
+  { id: 'chime', en: 'Chime', ar: 'جرس' },
+  { id: 'soft', en: 'Soft', ar: 'نغمة هادئة' },
+  { id: 'deep-chime', en: 'Deep Chime', ar: 'جرس عميق' },
+  { id: 'level-up', en: 'Level Up', ar: 'ترقية' },
+  { id: 'notification', en: 'Notification', ar: 'إشعار' },
+  { id: 'glass', en: 'Glass', ar: 'رنين زجاجي' },
+  { id: 'echo', en: 'Echo', ar: 'صدى' },
+  { id: 'warm-bell', en: 'Warm Bell', ar: 'جرس دافئ' },
+  { id: 'bright-ping', en: 'Bright Ping', ar: 'رنين صافٍ' },
+  { id: 'gentle-rise', en: 'Gentle Rise', ar: 'نغمة صاعدة' },
+  { id: 'silent', en: 'Silent', ar: 'صامت' },
+] as const
+type Sound = (typeof reminderSounds)[number]['id']
 const settingsSections = [
   { id: 'appearance', en: 'Appearance', ar: 'المظهر' },
   { id: 'behavior', en: 'Behavior', ar: 'السلوك' },
@@ -377,12 +390,14 @@ export function App() {
               <SettingsGroup title={ar ? 'الأصوات' : 'Sounds'}>
                 <div className="sound-choice">
                   <label htmlFor="settings-reminder-sound"><strong>{ar ? 'تذكير الصلاة' : 'Prayer Reminder'}</strong></label>
-                  <div className="settings-actions">
+                  <div className="settings-actions reminder-sound-actions">
                     <select id="settings-reminder-sound" value={sound} disabled={savingSound}
-                      onChange={(event) => void chooseSound(event.target.value as Sound)}>
-                      <option value="chime">{ar ? 'جرس' : 'Chime'}</option>
-                      <option value="soft">{ar ? 'نغمة هادئة' : 'Soft'}</option>
-                      <option value="silent">{ar ? 'صامت' : 'Silent'}</option>
+                      onChange={(event) => {
+                        const selected = reminderSounds.find(({ id }) => id === event.target.value)
+                        if (selected) void chooseSound(selected.id)
+                      }}>
+                      {reminderSounds.map(({ id, en, ar: label }) =>
+                        <option key={id} value={id}>{ar ? label : en}</option>)}
                     </select>
                     <button className="action secondary preview-sound" disabled={savingSound || sound === 'silent'}
                       aria-label={ar ? 'استمع إلى تذكير الصلاة' : 'Preview prayer reminder'}

@@ -511,6 +511,9 @@
 .settings-actions { flex: none; }
 .settings-actions .action { width: auto; padding-inline: 9px; white-space: nowrap; }
 .settings-actions .preview-sound { width: 32px; padding: 0; font-size: 11px; }
+.reminder-sound-actions { flex-shrink: 1; min-width: 0; }
+.reminder-sound-actions select { min-width: 0; }
+.reminder-sound-actions .preview-sound { flex: none; }
 .theme-picker > summary {
   display: flex;
   align-items: center;

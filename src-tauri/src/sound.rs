@@ -17,11 +17,19 @@ async fn play_in_order(
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Sound {
     #[default]
     Chime,
     Soft,
+    DeepChime,
+    LevelUp,
+    Notification,
+    Glass,
+    Echo,
+    WarmBell,
+    BrightPing,
+    GentleRise,
     Silent,
 }
 
@@ -181,7 +189,26 @@ fn play(sound: Sound) -> Result<(), String> {
             (Marimba, G4, 0.155, 0.210),
             (Pluck, C5, 0.330, 0.245),
         ]),
-        Sound::Silent => return Ok(()),
+        Sound::DeepChime => play_wav(include_bytes!("../assets/sounds/reminder-deep-chime.wav")),
+        Sound::LevelUp => play_wav(include_bytes!("../assets/sounds/reminder-level-up.wav")),
+        Sound::Notification => play_wav(include_bytes!("../assets/sounds/reminder-notification.wav")),
+        Sound::Glass => play_phrase(&[(Bell, C6, 0.000, 0.200), (Bell, G5, 0.105, 0.260)]),
+        Sound::Echo => play_phrase(&[
+            (Pluck, C5, 0.000, 0.190),
+            (Pluck, C5, 0.170, 0.145),
+            (Pluck, C5, 0.320, 0.090),
+        ]),
+        Sound::WarmBell => play_phrase(&[
+            (Bell, G4, 0.000, 0.480),
+            (Marimba, E4, 0.070, 0.300),
+        ]),
+        Sound::BrightPing => play_phrase(&[(Bell, C6, 0.000, 0.240)]),
+        Sound::GentleRise => play_phrase(&[
+            (Marimba, E4, 0.000, 0.190),
+            (Pluck, C5, 0.135, 0.215),
+            (Marimba, E5, 0.280, 0.280),
+        ]),
+        Sound::Silent => Ok(()),
     }
 }
 
