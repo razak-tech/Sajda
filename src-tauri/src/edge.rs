@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{sync::Mutex, time::Duration};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -122,6 +122,145 @@ pub enum PanelHeight {
     Small,
     Medium,
     Large,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayInfo {
+    id: String,
+    name: Option<String>,
+    width: u32,
+    height: u32,
+    primary: bool,
+}
+
+fn monitor_id(monitor: &Monitor) -> String {
+    let position = monitor.position();
+    format!("{}:{}:{}", monitor.name().map(String::as_str).unwrap_or_default(), position.x, position.y)
+}
+
+#[cfg(windows)]
+fn windows_monitor_names() -> std::collections::HashMap<String, String> {
+    use windows_sys::Win32::{
+        Devices::Display::{
+            DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+            DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
+            DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
+            QueryDisplayConfig,
+        },
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS},
+    };
+
+    fn read_name(buffer: &[u16]) -> String {
+        let length = buffer
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(buffer.len());
+        String::from_utf16_lossy(&buffer[..length]).trim().to_owned()
+    }
+
+    let mut names = std::collections::HashMap::new();
+    // Windows can change the required buffer sizes when a monitor is plugged in or removed.
+    for _ in 0..3 {
+        let (mut path_count, mut mode_count) = (0, 0);
+        let flags = QDC_ONLY_ACTIVE_PATHS;
+        if unsafe { GetDisplayConfigBufferSizes(flags, &mut path_count, &mut mode_count) }
+            != ERROR_SUCCESS
+        {
+            break;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count as usize];
+        let result = unsafe {
+            QueryDisplayConfig(
+                flags,
+                &mut path_count,
+                paths.as_mut_ptr(),
+                &mut mode_count,
+                modes.as_mut_ptr(),
+                std::ptr::null_mut(),
+            )
+        };
+        if result == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        if result != ERROR_SUCCESS {
+            break;
+        }
+
+        for path in paths.into_iter().take(path_count as usize) {
+            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                    size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+                    adapterId: path.sourceInfo.adapterId,
+                    id: path.sourceInfo.id,
+                },
+                ..Default::default()
+            };
+            let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                    size: size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                    adapterId: path.targetInfo.adapterId,
+                    id: path.targetInfo.id,
+                },
+                ..Default::default()
+            };
+            // Both request packets are repr(C) structs that begin with the header.
+            if unsafe { DisplayConfigGetDeviceInfo((&raw mut source).cast()) } != 0
+                || unsafe { DisplayConfigGetDeviceInfo((&raw mut target).cast()) } != 0
+            {
+                continue;
+            }
+            let name = read_name(&target.monitorFriendlyDeviceName);
+            if !name.is_empty() {
+                names
+                    .entry(read_name(&source.viewGdiDeviceName))
+                    .or_insert(name);
+            }
+        }
+        break;
+    }
+    names
+}
+
+#[tauri::command]
+pub fn list_displays(window: WebviewWindow) -> Result<Vec<DisplayInfo>, String> {
+    if window.label() != "edge" {
+        return Err("Invalid window".into());
+    }
+    let monitors = window
+        .available_monitors()
+        .map_err(|error| error.to_string())?;
+    let primary_id = window
+        .primary_monitor()
+        .map_err(|error| error.to_string())?
+        .map(|monitor| monitor_id(&monitor));
+    #[cfg(windows)]
+    let names = windows_monitor_names();
+    let mut displays: Vec<_> = monitors
+        .into_iter()
+        .map(|monitor| {
+            let size = monitor.size();
+            let id = monitor_id(&monitor);
+            let primary = primary_id.as_deref() == Some(id.as_str());
+            #[cfg(windows)]
+            let name = monitor.name().and_then(|device| names.get(device)).cloned();
+            #[cfg(not(windows))]
+            let name = monitor.name().cloned();
+            DisplayInfo {
+                id,
+                name,
+                width: size.width,
+                height: size.height,
+                primary,
+            }
+        })
+        .collect();
+    displays.sort_by_key(|display| !display.primary);
+    Ok(displays)
 }
 
 fn panel_size(
@@ -263,6 +402,7 @@ pub fn edge_layout(
     trigger_thickness: u32,
     vertical_position: f64,
     panel_height: PanelHeight,
+    display_id: String,
     interactive: bool,
     track_hover: bool,
 ) -> Result<Option<PhysicalSize<u32>>, String> {
@@ -274,7 +414,10 @@ pub fn edge_layout(
             window.hide()?;
             return Ok(None);
         }
-        let Some(monitor) = window.primary_monitor()? else {
+        let monitors = window.available_monitors()?;
+        let primary = window.primary_monitor()?;
+        let monitor = monitors.into_iter().find(|monitor| display_id == monitor_id(monitor)).or(primary);
+        let Some(monitor) = monitor else {
             return Ok(None);
         };
         let area = monitor.work_area();

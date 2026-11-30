@@ -22,7 +22,7 @@ const delayStep = 20
 const sliderMarks = 28
 const sliderTickInterval = 48
 const sliderRefreshInterval = 28
-const exitGrace = 240
+const exitGrace = 400
 const retractDuration = 200
 const relocationRetract = 150
 const relocationPause = 225
@@ -34,8 +34,10 @@ type ScreenEdge = Exclude<(typeof edges)[number], 'off'>
 type Relocation = {
   from: ScreenEdge
   previousPosition: (typeof edges)[number]
+  previousDisplayId: string
   phase: 'retracting' | 'relocating' | 'revealing'
 }
+type DisplayInfo = { id: string; name: string | null; width: number; height: number; primary: boolean }
 
 function isSideEdge(edge: string) {
   return edge === 'left' || edge === 'right'
@@ -47,6 +49,7 @@ function edgePreferences() {
   const savedPosition = Number(localStorage.getItem('sajda.edge.vertical-position') ?? 50)
   return {
     position: edges.find((value) => value === localStorage.getItem('sajda.edge')) ?? 'right',
+    displayId: localStorage.getItem('sajda.edge.display') ?? '',
     verticalPosition: Number.isInteger(savedPosition) ? Math.max(0, Math.min(100, savedPosition)) : 50,
     radius: radii.find((value) => value === Number(localStorage.getItem('sajda.edge.radius'))) ?? 14,
     panelHeight: sizeOptions.find(({ value }) => value === localStorage.getItem('sajda.edge.panel-height'))?.value ?? 'medium',
@@ -161,10 +164,11 @@ function SegmentedSlider({
   </div>
 }
 
-function EdgePicker({ section, ar, prefs, visibleEdge, moving, onChange, onPositionDrag, tick, slide, stopTick }: {
+function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChange, onPositionDrag, tick, slide, stopTick }: {
   section: EdgeSettingsSection
   ar: boolean
   prefs: EdgePrefs
+  displays: DisplayInfo[]
   visibleEdge: ScreenEdge
   moving: boolean
   onChange: (prefs: EdgePrefs) => void
@@ -180,6 +184,25 @@ function EdgePicker({ section, ar, prefs, visibleEdge, moving, onChange, onPosit
   if (section === 'position') {
     const percent = new Intl.NumberFormat(ar ? 'ar' : 'en', { style: 'percent' })
     return <>
+      {displays.length > 0 && <div className="edge-control">
+        <strong id="display-screen-label">{ar ? 'الشاشة' : 'Display Screen'}</strong>
+        <p className="caption">{ar ? 'اختر الشاشة التي تظهر عليها لوحة سجدة.' : 'Choose which screen Sajda attaches to.'}</p>
+        <div className="display-options" role="group" aria-labelledby="display-screen-label">
+          {displays.map((display, index) => {
+            const selected = prefs.displayId ? prefs.displayId === display.id : display.primary
+            const name = display.primary
+              ? (ar ? 'الشاشة الرئيسية' : 'Primary Display')
+              : display.name || `${ar ? 'الشاشة' : 'Display'} ${index + 1}`
+            return <button type="button" className="display-option" key={display.id} aria-pressed={selected}
+              onClick={() => {
+                if (!selected) save('sajda.edge.display', display.id)
+              }}>
+              <bdi className="display-name" title={name}>{name}</bdi>
+              <span className="display-resolution" dir="ltr">{display.width}×{display.height}</span>
+            </button>
+          })}
+        </div>
+      </div>}
       <div className="edge-control">
         <strong id="edge-position-label">{ar ? 'موضع الحافة' : 'Edge'}</strong>
         <p className="caption">{ar ? 'اختر الحافة التي تظهر منها لوحة سجدة.' : 'Choose where the Sajda panel opens.'}</p>
@@ -272,6 +295,7 @@ type EdgeProps = {
 export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPrayers,
   back, renderWorkspace, renderPrayers }: EdgeProps) {
   const [prefs, setPrefs] = useState(edgePreferences)
+  const [displays, setDisplays] = useState<DisplayInfo[]>([])
   const [lastEdge, setLastEdge] = useState(prefs.position === 'off' ? 'right' : prefs.position)
   const [opened, open] = useState(false)
   const [pinned, setPinned] = useState(!isTauri())
@@ -282,6 +306,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const [paintedMode, setPaintedMode] = useState<EdgeMode>('hidden')
   const [relocation, setRelocation] = useState<Relocation | null>(null)
   const [pointer, setPointer] = useState<EdgeHover | null>(null)
+  const [selectMenuOpen, setSelectMenuOpen] = useState(false)
   const [alert,notify] = useState<Occurrence|null>(null)
   const [now,tick] = useState(Date.now)
   const frame = useRef<HTMLElement>(null)
@@ -310,6 +335,30 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     sliderSoundSentAt.current = { tick: -Infinity, slide: -Infinity }
     if (prefs.sounds) sendSound(null)
   }, [prefs.sounds, sendSound])
+  useEffect(() => {
+    if (!isTauri() || view !== 'settings') return
+    let disposed = false
+    const readDisplays = () => void invoke<DisplayInfo[]>('list_displays').then((next) => {
+      if (disposed) return
+      setDisplays((current) => current.length === next.length
+        && current.every((display, index) => display.id === next[index]?.id
+          && display.name === next[index]?.name
+          && display.width === next[index]?.width && display.height === next[index]?.height
+          && display.primary === next[index]?.primary)
+        ? current : next)
+      const selected = localStorage.getItem('sajda.edge.display') ?? ''
+      if (selected && !next.some((display) => display.id === selected)) {
+        localStorage.removeItem('sajda.edge.display')
+        setPrefs((current) => current.displayId === selected ? { ...current, displayId: '' } : current)
+      }
+    }).catch(() => undefined)
+    readDisplays()
+    const interval = window.setInterval(readDisplays, 3000)
+    return () => {
+      disposed = true
+      window.clearInterval(interval)
+    }
+  }, [view])
   const collapse = useCallback(() => {
     setClosing(false)
     setVerticalDragging(false)
@@ -328,11 +377,12 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const handleAction = useEffectEvent((action: EdgeAction | null) => {
     if (!action) return
     notify(null)
-    if (action === 'close' || (action === 'toggle' && pinned)) {
+    if (action === 'close' || (action === 'toggle' && (pinned || opened))) {
       if (pinned || opened) close()
     } else {
       navigate(action === 'settings' ? showSettings : showPrayers)
-      setPinned(true)
+      setPinned(false)
+      open(true)
       setActivation((previous) => previous + 1)
     }
   })
@@ -359,8 +409,10 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   },[])
   function updatePrefs(next: EdgePrefs) {
     const currentEdge = prefs.position === 'off' ? lastEdge : prefs.position
-    if (next.position !== 'off' && next.position !== currentEdge) {
-      setRelocation({ from: currentEdge, previousPosition: prefs.position, phase: 'retracting' })
+    const movingEdge = next.position !== 'off' && next.position !== currentEdge
+    const movingDisplay = next.displayId !== prefs.displayId
+    if (movingEdge || movingDisplay) {
+      setRelocation({ from: currentEdge, previousPosition: prefs.position, previousDisplayId: prefs.displayId, phase: 'retracting' })
     }
     if (next.verticalPosition !== prefs.verticalPosition || next.panelHeight !== prefs.panelHeight) {
       settingsPointerEntered.current = false
@@ -415,6 +467,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       return isTauri()
         ? invoke<ViewportSize | null>('edge_layout', {
           edge, mode, hoverSize, triggerThickness, interactive, trackHover, verticalPosition: position, panelHeight,
+          displayId: prefs.displayId,
         })
         : Promise.resolve(null)
     }
@@ -497,7 +550,9 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
           return
         }
         localStorage.setItem('sajda.edge', relocation.previousPosition)
-        setPrefs((current) => ({ ...current, position: relocation.previousPosition }))
+        if (relocation.previousDisplayId) localStorage.setItem('sajda.edge.display', relocation.previousDisplayId)
+        else localStorage.removeItem('sajda.edge.display')
+        setPrefs((current) => ({ ...current, position: relocation.previousPosition, displayId: relocation.previousDisplayId }))
         setLastEdge(relocation.from)
         setRelocation(null)
       })
@@ -518,7 +573,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       cancelAnimationFrame(paint)
       if (waitForResize) window.removeEventListener('resize', waitForResize)
     }
-  }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase, verticalDragging, verticalPosition, panelHeight])
+  }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase, verticalDragging,
+    verticalPosition, panelHeight, prefs.displayId])
   const showPanel = useCallback(() => {
     setClosing(false)
     open(true)
@@ -548,7 +604,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   }, [closing, phase])
   useEffect(() => {
     if (!settingsWorkspace || phase || verticalDragging || previewingBounds) settingsPointerEntered.current = false
-    if (!canPaint || closing || phase || verticalDragging || previewingBounds || pointer?.mode !== mode || !trackHover) return
+    if (!canPaint || closing || phase || verticalDragging || previewingBounds || selectMenuOpen
+      || pointer?.mode !== mode || !trackHover) return
     if (mode === 'panel' && settingsWorkspace) {
       // Wait for entry when Settings was opened from the tray or moved to another edge.
       if (pointer.inside) settingsPointerEntered.current = true
@@ -560,7 +617,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       : mode === 'panel' && !pointer.inside ? window.setTimeout(() => setClosing(true), exitGrace)
       : undefined
     return () => clearTimeout(timer)
-  }, [pointer, mode, interactive, canPaint, closing, phase, prefs.delay, showPanel, settingsWorkspace, trackHover,
+  }, [pointer, mode, interactive, canPaint, closing, phase, prefs.delay, showPanel, settingsWorkspace, trackHover, selectMenuOpen,
     verticalDragging, previewingBounds])
   const alertName = alert && (ar ? arabicPrayers[alert.name] : alert.name)
   const reminder = alert && <button type="button" className={'reminder ' + alert.name} onClick={() => notify(null)}
@@ -584,18 +641,31 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       if (feedback === 'tab' || feedback === 'enable' || feedback === 'disable') playEdgeSound(feedback)
       else playEdgeSound('press')
     }}
+    onPointerDownCapture={({ target }) => {
+      if (target instanceof HTMLSelectElement) setSelectMenuOpen(true)
+    }}
+    onBlurCapture={({ target }) => {
+      if (target instanceof HTMLSelectElement) setSelectMenuOpen(false)
+    }}
     onChangeCapture={({ target }) => {
-      if (target instanceof HTMLSelectElement) playEdgeSound('select')
+      if (target instanceof HTMLSelectElement) {
+        setSelectMenuOpen(false)
+        playEdgeSound('select')
+      }
       if (target instanceof HTMLInputElement && target.type === 'checkbox') {
         playEdgeSound(target.checked ? 'enable' : 'disable', Boolean(target.closest('[data-sound-preference]')))
       }
     }}>
     {mode==='handle' && canPaint && <button className="grip" data-ui-sound="none" aria-label={ar ? 'فتح سجدة' : 'Open Sajda'} onClick={() => {
       showPanel()
-      setPinned(true)
+      setPinned(false)
     }}/>}
     {mode==='panel' && canPaint && <main ref={frame} tabIndex={-1} className="app-window" data-theme={theme}
       onKeyDown={(event) => {
+        if (event.key === 'Escape' && selectMenuOpen) {
+          setSelectMenuOpen(false)
+          return
+        }
         if (event.key !== 'Escape' || event.defaultPrevented || phase) return
         if (back) {
           playEdgeSound('tab')
@@ -609,7 +679,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       {reminder && <div className="edge-notice" role="status">{reminder}</div>}
       <div ref={content} key={view} tabIndex={settingsView ? undefined : 0}
         className={`panel-content ${settingsView ? 'settings-content' : workspace ? 'workspace-content view-content' : 'prayer-content view-content'}`}>
-        {workspace ? renderWorkspace((section) => <EdgePicker section={section} ar={ar} prefs={prefs} visibleEdge={edge === 'off' ? lastEdge : edge}
+        {workspace ? renderWorkspace((section) => <EdgePicker section={section} ar={ar} prefs={prefs} displays={displays} visibleEdge={edge === 'off' ? lastEdge : edge}
           moving={Boolean(phase)} onChange={updatePrefs} onPositionDrag={setVerticalDragging}
           tick={() => playEdgeSound('tick')} slide={() => playEdgeSound('slide')} stopTick={stopSliderSound} />, () => playEdgeSound('tab'))
           : renderPrayers(now, () => navigate(showSettings))}

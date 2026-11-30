@@ -240,7 +240,7 @@
 .reminder.Maghrib { --glow: #ffbfad; }
 .reminder.Isha { --glow: #bfcaff; }
 
-.prayer-content { container-type: size; }
+.prayer-content { container-type: size; overflow: hidden; overscroll-behavior: none; }
 .prayer-view { display: grid; align-items: start; gap: 8px; }
 
 .prayer-toolbar { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -424,6 +424,22 @@
 }
 
 .edge-options { display: flex; gap: 7px; margin-block-start: 5px; }
+.display-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); gap: 7px; margin-block-start: 5px; }
+.display-option {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--white);
+  text-align: start;
+}
+.display-option[aria-pressed=true] { border-color: var(--focus); background: var(--row-active); }
+.display-name { overflow: hidden; color: var(--ink); font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.display-resolution { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .edge-options button {
   flex: 1;
   min-width: 0;
