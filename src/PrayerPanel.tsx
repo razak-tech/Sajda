@@ -1,4 +1,4 @@
-import { arabicPrayers, countdown, localDate, nextPrayer, type Prayer, type Schedule } from './prayers'
+import { arabicPrayers, localDate, nextPrayer, prayerTimeOffset, type Prayer, type Schedule } from './prayers'
 import { prayerArtwork } from './prayerArtwork'
 import locationIcon from './assets/lucide-map-pin.svg'
 import settingsIcon from './assets/lucide-settings.svg'
@@ -19,6 +19,9 @@ export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loadin
   const today = localDate(now, timezone)
   const prayers = schedule.prayers.filter((prayer) => prayer.date === today)
   const next = nextPrayer(schedule, now, timezone)
+  const prayerRows = next?.tomorrow ? [...prayers, next] : prayers
+  const offset = next ? prayerTimeOffset(schedule.prayers, next, now) : null
+  const approaching = next && offset?.mode === 'remaining' && Date.parse(next.instant) - now <= 45 * 60_000
   const prayerName = (name: Prayer) => ar ? arabicPrayers[name] : name
   const localTime = new Intl.DateTimeFormat(ar ? 'ar' : 'en-GB', {
     timeZone: timezone, hour: '2-digit', minute: '2-digit',
@@ -35,13 +38,16 @@ export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loadin
       </div>
     </div>
 
-    {next ? <section className="prayer-hero">
+    {next && offset ? <section className="prayer-hero">
       <img className="prayer-art" src={prayerArtwork[next.name]} alt="" />
       <div className="prayer-hero-details">
         <p className="prayer-kicker">{ar ? 'الصلاة القادمة' : 'Next prayer'}</p>
         <h1>{prayerName(next.name)}</h1>
-        <p className="prayer-countdown" role="timer" aria-label={ar ? 'الوقت المتبقي' : 'Time left'}>
-          <bdi dir="ltr">{countdown(next.instant, now)}</bdi>
+        <p className="prayer-countdown" role="timer" data-approaching={approaching || undefined}
+          aria-label={offset.mode === 'elapsed'
+          ? (ar ? 'الوقت منذ الصلاة السابقة' : 'Time since previous prayer')
+          : (ar ? 'الوقت المتبقي' : 'Time remaining')}>
+          <bdi dir="ltr">{offset.text}</bdi>
         </p>
         <p className="scheduled-time caption">
           <time dir="ltr" dateTime={next.instant}>{next.time}</time>
@@ -54,10 +60,17 @@ export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loadin
       {!loading && <button className="action secondary" onClick={retry}>{ar ? 'إعادة المحاولة' : 'Retry'}</button>}
     </section>}
 
-    {!!prayers.length && <ul className="prayer-times" aria-label={ar ? 'مواقيت اليوم' : 'Today’s prayers'}>
-      {prayers.map((prayer) => <li key={prayer.name}
+    {!!prayerRows.length && <ul className="prayer-times" aria-label={ar ? 'مواقيت الصلاة' : 'Prayer times'}>
+      {prayerRows.map((prayer) => <li key={`${prayer.date}-${prayer.name}`}
         aria-current={next?.instant === prayer.instant ? 'true' : undefined}>
-        <span>{prayerName(prayer.name)}</span>
+        <span>{prayerName(prayer.name)}{prayer.date !== today && <> · {ar ? 'غدًا' : 'Tomorrow'}</>}</span>
+        {next?.instant === prayer.instant && offset && <span className="prayer-time-offset" dir="ltr" role="timer"
+          data-approaching={approaching || undefined}
+          aria-label={offset.mode === 'elapsed'
+            ? (ar ? 'الوقت منذ الصلاة السابقة' : 'Time since previous prayer')
+            : (ar ? 'الوقت المتبقي' : 'Time remaining')}>
+          {offset.text}
+        </span>}
         <time dir="ltr" dateTime={prayer.instant}>{prayer.time}</time>
       </li>)}
     </ul>}

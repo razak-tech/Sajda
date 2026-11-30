@@ -33,8 +33,23 @@ export function nextPrayer(schedule: Schedule | null, now: number, timezone: str
   return { ...next, tomorrow: next.date !== today }
 }
 
-export function countdown(instant: string, now: number) {
-  const seconds = Math.max(0, Math.ceil((Date.parse(instant) - now) / 1000))
+function formatDuration(seconds: number) {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((value) => String(value).padStart(2, '0')).join(':')
+}
+
+export function prayerTimeOffset(prayers: Occurrence[], next: Occurrence, now: number) {
+  const previous = prayers.reduce<Occurrence | null>((latest, prayer) =>
+    Date.parse(prayer.instant) <= now && (!latest || Date.parse(prayer.instant) > Date.parse(latest.instant))
+      ? prayer : latest, null)
+  const remainingMs = Date.parse(next.instant) - now
+  if (previous) {
+    const elapsedMs = now - Date.parse(previous.instant)
+    const overnight = previous.name === 'Isha' && next.name === 'Fajr'
+    const showElapsed = overnight ? elapsedMs <= 4 * 60 * 60 * 1000 : elapsedMs < remainingMs
+    if (showElapsed) {
+      return { text: `+ ${formatDuration(Math.floor(elapsedMs / 1000))}`, mode: 'elapsed' as const }
+    }
+  }
+  return { text: `- ${formatDuration(Math.max(0, Math.ceil(remainingMs / 1000)))}`, mode: 'remaining' as const }
 }
