@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/status-version.png" width="106" alt="Version 0.1.0">
+  <a href="https://github.com/razak-tech/Sajda/releases/tag/v1.0.0"><strong>Version 1.0.0</strong></a>
   <img src=".github/readme/status-platform.png" width="119" alt="Platform Windows">
   <img src=".github/readme/status-languages.png" width="150" alt="Languages English and Arabic">
 </p>

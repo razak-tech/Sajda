@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { Edge } from './Edge'
 import { CityPicker } from './CityPicker'
 import { LanguagePicker } from './LanguagePicker'
@@ -8,20 +8,30 @@ import { PrayerPanel } from './PrayerPanel'
 import { StartupSwitch } from './StartupSwitch'
 import { cityLabel, type City, type Language } from './cities'
 import type { Schedule } from './prayers'
-import lightIcon from './assets/lucide-sun.svg'
-import darkIcon from './assets/lucide-moon.svg'
+import { themes, type Theme } from './themes'
 
 type View = 'prayers' | 'setup' | 'startup' | 'settings' | 'picker' | 'setup-load' | 'change-load'
 type Location = { city: City; schedule: Schedule }
-type Sound = 'chime' | 'soft' | 'silent'
-type Theme = 'light' | 'dark'
-const settingsSections = [
-  { id: 'general', en: 'General', ar: 'عام' },
-  { id: 'appearance', en: 'Appearance', ar: 'المظهر' },
-  { id: 'location', en: 'Location', ar: 'الموقع' },
-  { id: 'notifications', en: 'Notifications', ar: 'التنبيهات' },
-  { id: 'edge', en: 'Screen edge', ar: 'حافة الشاشة' },
+const reminderSounds = [
+  { id: 'chime', en: 'Chime', ar: 'جرس' },
+  { id: 'soft', en: 'Soft', ar: 'نغمة هادئة' },
+  { id: 'deep-chime', en: 'Deep Chime', ar: 'جرس عميق' },
+  { id: 'level-up', en: 'Level Up', ar: 'ترقية' },
+  { id: 'notification', en: 'Notification', ar: 'إشعار' },
+  { id: 'glass', en: 'Glass', ar: 'رنين زجاجي' },
+  { id: 'echo', en: 'Echo', ar: 'صدى' },
+  { id: 'warm-bell', en: 'Warm Bell', ar: 'جرس دافئ' },
+  { id: 'bright-ping', en: 'Bright Ping', ar: 'رنين صافٍ' },
+  { id: 'gentle-rise', en: 'Gentle Rise', ar: 'نغمة صاعدة' },
+  { id: 'silent', en: 'Silent', ar: 'صامت' },
 ] as const
+type Sound = (typeof reminderSounds)[number]['id']
+const settingsSections = [
+  { id: 'appearance', en: 'Appearance', ar: 'المظهر' },
+  { id: 'behavior', en: 'Behavior', ar: 'السلوك' },
+  { id: 'personal', en: 'Personal', ar: 'شخصي' },
+] as const
+type SettingsSection = (typeof settingsSections)[number]['id']
 type Detection = { phase: 'idle' | 'loading' | 'failed' } | { phase: 'found'; city: City }
 type Snapshot = {
   location: Location | null
@@ -34,14 +44,22 @@ type Snapshot = {
   revision: number
 }
 
+function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+  const heading = useId()
+  return <section className="settings-group" aria-labelledby={heading}>
+    <h2 id={heading}>{title}</h2>
+    <div className="settings-card settings-rows">{children}</div>
+  </section>
+}
+
 export function App() {
   const [view, setView] = useState<View>(() => isTauri() ? 'prayers' : 'setup')
-  const [settingsSection, setSettingsSection] = useState<(typeof settingsSections)[number]['id']>('general')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('appearance')
   const [language, setLanguage] = useState<Language>('en')
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('sajda.theme')
-    if (saved === 'light' || saved === 'dark') return saved
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    return themes.find(({ id }) => id === saved)?.id
+      ?? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   })
   const [active, setActive] = useState<Location | null>(null)
   const [candidate, setCandidate] = useState<City | null>(null)
@@ -63,8 +81,32 @@ export function App() {
   const ar = language === 'ar'
   const errorLabel = ar ? 'إعادة المحاولة' : 'Retry'
   const changeLabel = ar ? 'تغيير المدينة' : 'Change city'
+  const detectLabel = ar ? 'اكتشاف مدينتي تلقائيًا' : 'Detect my city automatically'
   const cancelLabel = ar ? 'إلغاء' : 'Cancel'
-  const sectionTitle = settingsSections.find(({ id }) => id === settingsSection)?.[ar ? 'ar' : 'en']
+  const sectionIndex = settingsSections.findIndex(({ id }) => id === settingsSection)
+  const selectedTheme = themes.find(({ id }) => id === theme) ?? themes[0]
+
+  function selectSettingsSection(section: SettingsSection, playTab: () => void) {
+    if (section === settingsSection) return
+    setSettingsSection(section)
+    playTab()
+  }
+
+  function navigateSettingsTabs(event: KeyboardEvent<HTMLDivElement>, playTab: () => void) {
+    const count = settingsSections.length
+    let next = sectionIndex
+    switch (event.key) {
+      case 'ArrowLeft': next += ar ? 1 : -1; break
+      case 'ArrowRight': next += ar ? -1 : 1; break
+      case 'Home': next = 0; break
+      case 'End': next = count - 1; break
+      default: return
+    }
+    event.preventDefault()
+    const section = settingsSections[(next + count) % count]
+    selectSettingsSection(section.id, playTab)
+    event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${section.id}`)?.focus()
+  }
 
   useEffect(() => {
     if (!isTauri()) return
@@ -228,9 +270,7 @@ export function App() {
       <p className="caption">{ar
         ? 'يستخدم الاكتشاف التلقائي عنوان IP العام عبر ipapi.co لاقتراح مدينة تقريبية.'
         : 'Automatic detection uses your public IP via ipapi.co to suggest an approximate city.'}</p>
-      <button className="action secondary" onClick={() => void detect()}>
-        {ar ? 'اكتشاف مدينتي تلقائيًا' : 'Detect my city automatically'}
-      </button>
+      {setup && <button className="action secondary" onClick={() => void detect()}>{detectLabel}</button>}
     </>}
   </div>
 
@@ -240,11 +280,11 @@ export function App() {
 
   return <Edge ar={ar} ready={ready} hasLocation={Boolean(active)} view={view} theme={theme} back={back}
     showSettings={showSettings} showPrayers={showPrayers}
-    renderPrayers={(now, settings) => active && <PrayerPanel ar={ar} settings={settings}
+    renderPrayers={(now, openSettings) => active && <PrayerPanel ar={ar}
       city={cityLabel(active.city, language)} timezone={active.city.timezone} schedule={active.schedule}
-      now={now} offline={offline}
+      now={now} offline={offline} openSettings={openSettings}
       loading={refreshing} retry={() => void invoke('refresh_schedule').catch(() => undefined)} />}
-    renderWorkspace={(edgeSettings) => <>
+    renderWorkspace={(renderEdgeSettings, playTab) => <>
     {preferenceError && <p className="notice error" role="alert">
       {ar ? 'تعذّر حفظ التفضيلات أو قراءتها.' : 'Couldn’t save or read your preferences.'}
     </p>}
@@ -281,50 +321,96 @@ export function App() {
       </button>
     </>}
     {view === 'settings' && active && <>
-      <h1>{ar ? 'الإعدادات' : 'Settings'}</h1>
-      <div className="settings-layout">
-        <nav className="settings-menu" aria-label={ar ? 'أقسام الإعدادات' : 'Settings sections'}>
-          {settingsSections.map((section) => <button key={section.id}
-            aria-current={settingsSection === section.id ? 'true' : undefined}
-            onClick={() => setSettingsSection(section.id)}>
+        <div className="settings-menu" role="tablist" aria-label={ar ? 'أقسام الإعدادات' : 'Settings sections'}
+          onKeyDown={(event) => navigateSettingsTabs(event, playTab)}
+          style={{ '--active-tab': sectionIndex, '--tab-count': settingsSections.length } as CSSProperties}>
+          {settingsSections.map((section) => <button key={section.id} role="tab" id={`settings-tab-${section.id}`}
+            aria-selected={settingsSection === section.id} aria-controls={`settings-panel-${section.id}`}
+            tabIndex={settingsSection === section.id ? 0 : -1}
+            onClick={() => selectSettingsSection(section.id, playTab)}>
             {ar ? section.ar : section.en}
           </button>)}
-        </nav>
-        <section className="settings-card" aria-labelledby="settings-section-title">
-          <h2 id="settings-section-title">{sectionTitle}</h2>
-          {settingsSection === 'location' && <>
-          <p className="caption"><bdi>{cityLabel(active.city, language)}</bdi></p>
-          <button className="action secondary" onClick={() => setView('picker')}>{changeLabel}</button>
-          {locationDetection(false)}
-          </>}
-          {settingsSection === 'notifications' && <>
-          <label className="sound-choice">{ar ? 'صوت التنبيه' : 'Reminder sound'}
-            <select value={sound} disabled={savingSound} onChange={(event) => void chooseSound(event.target.value as Sound)}>
-              <option value="chime">{ar ? 'جرس' : 'Chime'}</option>
-              <option value="soft">{ar ? 'نغمة هادئة' : 'Soft'}</option>
-              <option value="silent">{ar ? 'صامت' : 'Silent'}</option>
-            </select>
-          </label>
-          <button className="action secondary" disabled={savingSound || sound === 'silent'}
-            onClick={() => void invoke('preview_sound', { sound }).catch(() => setPreferenceError(true))}>{ar ? 'استمع للصوت' : 'Preview sound'}</button>
-          </>}
-          {settingsSection === 'edge' && edgeSettings}
-          {settingsSection === 'general' && <>
-          <StartupSwitch ar={ar} enabled={startup} disabled={savingStartup} change={(value) => void saveStartup(value)} />
-          <LanguagePicker language={language} select={(choice) => void chooseLanguage(choice)} />
-          </>}
-          {settingsSection === 'appearance' && <div className="theme-options" role="group" aria-label={ar ? 'مظهر التطبيق' : 'App theme'}>
-            {(['light', 'dark'] as const).map((option) => <button key={option} aria-pressed={theme === option}
-              onClick={() => {
-                localStorage.setItem('sajda.theme', option)
-                setTheme(option)
-              }}>
-              <img src={option === 'light' ? lightIcon : darkIcon} alt="" />
-              {option === 'light' ? (ar ? 'فاتح' : 'Light') : (ar ? 'داكن' : 'Dark')}
-            </button>)}
-          </div>}
+        </div>
+        {settingsSections.filter(({ id }) => id !== settingsSection).map(({ id }) =>
+          <div key={id} role="tabpanel" id={`settings-panel-${id}`} aria-labelledby={`settings-tab-${id}`} hidden />)}
+        <section className="settings-body" key={settingsSection} role="tabpanel" tabIndex={0}
+          id={`settings-panel-${settingsSection}`} aria-labelledby={`settings-tab-${settingsSection}`}>
+          <div className="settings-groups view-content">
+            {settingsSection === 'appearance' && <>
+              <SettingsGroup title={ar ? 'السمة' : 'Theme'}>
+                <details className="theme-picker">
+                  <summary>
+                    <span className="theme-swatch" data-theme={theme} aria-hidden="true" />
+                    <span>{ar ? selectedTheme.ar : selectedTheme.en}</span>
+                  </summary>
+                  <div className="theme-options">
+                    {themes.map(({ id, en, ar: label }) => <button type="button" key={id} aria-pressed={theme === id}
+                      onClick={() => {
+                        localStorage.setItem('sajda.theme', id)
+                        setTheme(id)
+                      }}>
+                      <span className="theme-swatch" data-theme={id} aria-hidden="true" />
+                      {ar ? label : en}
+                    </button>)}
+                  </div>
+                </details>
+              </SettingsGroup>
+              <SettingsGroup title={ar ? 'الموضع' : 'Position'}>{renderEdgeSettings('position')}</SettingsGroup>
+              <SettingsGroup title={ar ? 'الشكل' : 'Shape'}>{renderEdgeSettings('shape')}</SettingsGroup>
+            </>}
+            {settingsSection === 'behavior' && <>
+              <SettingsGroup title={ar ? 'بدء التشغيل' : 'Startup'}>
+                <StartupSwitch ar={ar} enabled={startup} disabled={savingStartup} change={(value) => void saveStartup(value)} />
+              </SettingsGroup>
+              <SettingsGroup title={ar ? 'التفعيل' : 'Trigger'}>{renderEdgeSettings('trigger')}</SettingsGroup>
+              <SettingsGroup title={ar ? 'الاستجابة' : 'Response'}>{renderEdgeSettings('response')}</SettingsGroup>
+            </>}
+            {settingsSection === 'personal' && <>
+              <SettingsGroup title={ar ? 'المنطقة' : 'Region'}>
+                <div className="edge-control">
+                  <LanguagePicker language={language} select={(choice) => void chooseLanguage(choice)} />
+                </div>
+                <div className="edge-control settings-location">
+                  <div className="sound-choice">
+                    <div className="settings-city">
+                      <strong>{ar ? 'المدينة' : 'City'}</strong>
+                      <bdi title={cityLabel(active.city, language)}>{cityLabel(active.city, language)}</bdi>
+                    </div>
+                    <div className="settings-actions">
+                      <button className="action secondary" aria-label={changeLabel} onClick={() => setView('picker')}>
+                        {ar ? 'تغيير' : 'Change'}
+                      </button>
+                      {isTauri() && <button className="action secondary" aria-label={detectLabel}
+                        disabled={detection.phase === 'loading'} onClick={() => void detect()}>{ar ? 'اكتشاف' : 'Detect'}</button>}
+                    </div>
+                  </div>
+                  {locationDetection(false)}
+                </div>
+              </SettingsGroup>
+              <SettingsGroup title={ar ? 'الأصوات' : 'Sounds'}>
+                <div className="sound-choice">
+                  <label htmlFor="settings-reminder-sound"><strong>{ar ? 'تذكير الصلاة' : 'Prayer Reminder'}</strong></label>
+                  <div className="settings-actions reminder-sound-actions">
+                    <select id="settings-reminder-sound" value={sound} disabled={savingSound}
+                      onChange={(event) => {
+                        const selected = reminderSounds.find(({ id }) => id === event.target.value)
+                        if (selected) void chooseSound(selected.id)
+                      }}>
+                      {reminderSounds.map(({ id, en, ar: label }) =>
+                        <option key={id} value={id}>{ar ? label : en}</option>)}
+                    </select>
+                    <button className="action secondary preview-sound" disabled={savingSound || sound === 'silent'}
+                      aria-label={ar ? 'استمع إلى تذكير الصلاة' : 'Preview prayer reminder'}
+                      onClick={() => void invoke('preview_sound', { sound }).catch(() => setPreferenceError(true))}>
+                      <span aria-hidden="true">▶</span>
+                    </button>
+                  </div>
+                </div>
+                {renderEdgeSettings('sounds')}
+              </SettingsGroup>
+            </>}
+          </div>
         </section>
-      </div>
     </>}
     {view === 'picker' && active && <>
       <h1>{changeLabel}</h1>
