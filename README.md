@@ -2,111 +2,88 @@
 
 <p align="center">
   <strong>Prayer times at the edge of your screen.</strong><br>
-  Hover to see the next prayer and its live countdown. Sajda reminds you when it's time.<br>
-  <sub>Open from the Windows notification area, or hover at the top, left, or right edge.</sub>
+  A Windows app for local prayer times, a live timer, and illustrated reminders.
 </p>
 
 <p align="center">
-  <a href="https://github.com/razak-tech/Sajda/releases/download/v1.0.0/Sajda_1.0.0_x64-setup.exe"><img src=".github/readme/install.png" width="322" alt="Download the Windows x64 installer"></a>
-  &nbsp;
-  <a href="#preview"><img src=".github/readme/preview.png" width="322" alt="See the Sajda preview"></a>
+  <a href="https://github.com/razak-tech/Sajda/releases/download/v1.0.0/Sajda_1.0.0_x64-setup.exe">
+    <img src=".github/readme/install.png" width="300" alt="Download Sajda 1.0.0 for Windows x64">
+  </a>
 </p>
 
 <p align="center">
-  <a href="#install"><img src=".github/readme/nav-install.png" width="106" alt="Install"></a>
-  <a href="#preview"><img src=".github/readme/nav-preview.png" width="110" alt="Preview"></a>
-  <a href="#features"><img src=".github/readme/nav-features.png" width="118" alt="Features"></a>
-  <a href="#privacy"><img src=".github/readme/nav-privacy.png" width="110" alt="Privacy"></a>
-  <a href="#build"><img src=".github/readme/nav-build.png" width="94" alt="Build"></a>
-  <a href="UI-AND-USER-FLOW.md"><img src=".github/readme/nav-docs.png" width="86" alt="User guide"></a>
+  <a href="#preview">Preview</a> ·
+  <a href="#install-on-windows">Getting started</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="#support-sajda">Support Sajda</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/razak-tech/Sajda/releases/tag/v1.0.0"><strong>Version 1.0.0</strong></a>
-  <img src=".github/readme/status-platform.png" width="119" alt="Platform Windows">
-  <img src=".github/readme/status-languages.png" width="150" alt="Languages English and Arabic">
+  <a href="https://github.com/razak-tech/Sajda/releases/tag/v1.0.0">Version 1.0.0</a> · Windows x64 · English and Arabic
 </p>
 
-<a name="preview"></a>
-<h2>Sajda in action</h2>
-
-<p align="center">
-  <img src=".github/readme/sajda-prayers.png" width="800" alt="Sajda's top edge panel in the Midnight theme, showing the Maghrib countdown and the five daily prayer times for Paris">
-</p>
-
-<p align="center"><sub>Top edge panel · Midnight theme · Sample prayer times</sub></p>
-
-<table align="center">
-  <tr>
-    <td align="center" width="50%" valign="top">
-      <img src=".github/readme/sajda-arabic.png" width="375" alt="Sajda's side panel in Arabic with the Sand theme"><br>
-      <strong>Arabic side panel</strong><br>
-      <sub>Prayer names and controls follow the Arabic reading direction.</sub>
-    </td>
-    <td align="center" width="50%" valign="top">
-      <img src=".github/readme/sajda-settings.png" width="375" alt="Appearance settings showing the display selector and screen edge controls"><br>
-      <strong>Display and edge settings</strong><br>
-      <sub>Choose a monitor and where the panel opens.</sub>
-    </td>
-  </tr>
-</table>
-
-<blockquote>
-  <p><strong>Offline use.</strong> Once Sajda has downloaded your city's prayer times, you can use the saved schedule offline while it still covers the current date.</p>
-</blockquote>
-
-<p align="center"><img src=".github/readme/divider.png" width="950" alt=""></p>
-
-<h2>Why Sajda</h2>
-
-<p>When you want to know how long remains until the next prayer, move your pointer to the screen edge. Sajda shows today's schedule and a countdown for your selected city.</p>
+## Preview
 
 <table>
   <tr>
-    <td width="33%" align="center" valign="top">
-      <img src=".github/readme/card-location.png" width="50" alt=""><br>
-      <strong>Choose your city</strong><br>
-      <sub>Search by name and select your city to load its local prayer times.</sub>
+    <td align="center" width="50%" valign="top">
+      <img src=".github/readme/sajda-hover.gif" width="420" alt="The prayer panel slides into view when the pointer reaches the right edge"><br>
+      <strong>Hover to see prayer times</strong>
     </td>
-    <td width="33%" align="center" valign="top">
-      <img src=".github/readme/card-edge.png" width="50" alt=""><br>
-      <strong>Hover to check</strong><br>
-      <sub>See all five daily prayers and how long remains until the next one.</sub>
+    <td align="center" width="50%" valign="top">
+      <img src=".github/readme/sajda-themes.gif" width="420" alt="Switching between appearance themes in Sajda settings"><br>
+      <strong>Switch themes</strong>
     </td>
-    <td width="33%" align="center" valign="top">
-      <img src=".github/readme/card-reminder.png" width="50" alt=""><br>
-      <strong>Get a reminder</strong><br>
-      <sub>See an illustrated alert and choose or preview your reminder sound.</sub>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src=".github/readme/sajda-edge-placement.gif" width="840" alt="Sajda moves between the right, left, and top edges as the edge setting changes"><br>
+      <strong>Move the panel to another edge</strong>
     </td>
   </tr>
 </table>
 
-<a name="features"></a>
-<h2>Features</h2>
+## Install on Windows
 
-<ul>
-  <li><strong>Daily schedule.</strong> See Fajr, Dhuhr, Asr, Maghrib, and Isha in your selected city's time zone.</li>
-  <li><strong>Customizable screen edge.</strong> Pick the position, hover area, trigger thickness, and opening delay.</li>
-  <li><strong>English and Arabic.</strong> Switch languages, with a right-to-left layout for Arabic.</li>
-  <li><strong>Windows tray.</strong> Reopen Sajda from the notification area and choose whether it starts when you sign in.</li>
-</ul>
+1. Download and run the [Windows x64 installer](https://github.com/razak-tech/Sajda/releases/download/v1.0.0/Sajda_1.0.0_x64-setup.exe).
+2. Open Sajda, choose your language, and search for your city. You can also ask Sajda to suggest an approximate city.
+3. Choose whether to start Sajda with Windows and finish setup.
+4. Hover over the screen edge to open the panel. Use the gear icon to change its settings, or open Sajda from the Windows notification area.
 
-<a name="install"></a>
-<h2>Install on Windows</h2>
+See [GitHub Releases](https://github.com/razak-tech/Sajda/releases) for available versions.
 
-<p>Download the Windows x64 setup file from <a href="https://github.com/razak-tech/Sajda/releases">GitHub Releases</a>, or use the <a href="#build">build commands below</a> to generate it locally. The build writes the installer to <code>src-tauri/target/release/bundle/nsis/</code>.</p>
+## Features
 
-<a name="privacy"></a>
-<h2>Privacy</h2>
+- **Local prayer times.** See Fajr, Dhuhr, Asr, Maghrib, and Isha for your chosen city. The highlighted card shows a countdown to the next prayer or the time since the previous one.
+- **Prayer reminders.** Get an illustrated alert at prayer time. Preview your preferred sound in **Settings → Personal → Sounds**, or select **Silent**.
+- **Display and placement.** Choose a connected monitor and use its top, left, or right edge. Adjust the panel height, corner radius, hover area, and opening delay.
+- **Appearance and language.** Choose a color theme or switch between English and an Arabic interface that reads right to left.
+- **Background and offline use.** Open Sajda from the Windows notification area and optionally start it when you sign in. Downloaded prayer times remain available offline while the saved schedule covers the current date.
 
-<p>Sajda stores your preferences and cached prayer schedule locally. Open-Meteo supplies city search results, and AlAdhan supplies the prayer schedule for your selected coordinates and time zone. The optional approximate city lookup uses your public IP address.</p>
+## Privacy
 
-<a name="build"></a>
-<h2>Build from source</h2>
+Sajda stores preferences and cached prayer times on your device. City search sends your query to Open-Meteo. Sajda uses AlAdhan to retrieve prayer schedules for your selected location. If you request an approximate city suggestion, Sajda uses ipapi.co to look up your public IP address.
 
-<p>From the repository root on Windows, with the Tauri build prerequisites installed, run:</p>
+## Build from source
 
-<pre><code>npm ci
-.\node_modules\.bin\tauri.cmd build --bundles nsis --ci</code></pre>
+With Node.js, Rust, and the Tauri prerequisites for Windows installed, run these commands from the repository root:
 
-<p><a href="UI-AND-USER-FLOW.md">User guide and component map</a> · <a href="VERIFICATION.md">Windows verification</a></p>
+~~~powershell
+npm ci
+.\node_modules\.bin\tauri.cmd build --bundles nsis --ci
+~~~
+
+The installer is written to **src-tauri/target/release/bundle/nsis/**.
+
+[User guide and component map](UI-AND-USER-FLOW.md) · [Windows build verification](VERIFICATION.md)
+
+## Support Sajda
+
+If Sajda is useful to you, you can support its development with a coffee. Thank you for helping the project grow!
+
+<p align="center">
+  <a href="https://www.buymeacoffee.com/razak.dj" aria-label="Buy me a coffee">
+    <img src=".github/readme/buy-me-a-coffee.png" alt="Buy Me a Coffee" width="220">
+  </a>
+</p>
