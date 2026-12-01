@@ -72,7 +72,9 @@ export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loadin
     {!!prayers.length && <ul className="prayer-times" aria-label={ar ? 'مواقيت الصلاة' : 'Prayer times'}>
       {prayers.map((prayer) => <li key={`${prayer.date}-${prayer.name}`}
         aria-current={displayedPrayer?.instant === prayer.instant ? 'true' : undefined}>
-        <span>{prayerName(prayer.name)}{dayLabel(prayer.date)}</span>
+        <span className="prayer-row-name">
+          {prayerName(prayer.name)}{prayer.date !== today && <small>{dayLabel(prayer.date)}</small>}
+        </span>
         {offset?.prayer.instant === prayer.instant && <span className="prayer-time-offset" dir="ltr" role="timer"
           data-approaching={approaching || undefined}
           aria-label={timerLabel}>
