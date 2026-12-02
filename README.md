@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/razak-tech/Sajda/releases/download/v1.0.0/Sajda_1.0.0_x64-setup.exe">
-    <img src=".github/readme/install.png" width="300" alt="Download Sajda 1.0.0 for Windows x64">
+  <a href="https://github.com/razak-tech/Sajda/releases/download/v1.0.1/Sajda_1.0.1_x64-setup.exe">
+    <img src=".github/readme/install.png" width="300" alt="Download Sajda 1.0.1 for Windows x64">
   </a>
 </p>
 
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/razak-tech/Sajda/releases/tag/v1.0.0">Version 1.0.0</a> · Windows x64 · English and Arabic
+  <a href="https://github.com/razak-tech/Sajda/releases/tag/v1.0.1">Version 1.0.1</a> · Windows x64 · English and Arabic
 </p>
 
 ## Preview
@@ -40,7 +40,7 @@
 
 ## Install on Windows
 
-1. Download and run the [Windows x64 installer](https://github.com/razak-tech/Sajda/releases/download/v1.0.0/Sajda_1.0.0_x64-setup.exe).
+1. Download and run the [Windows x64 installer](https://github.com/razak-tech/Sajda/releases/download/v1.0.1/Sajda_1.0.1_x64-setup.exe).
 2. Open Sajda, choose your language, and search for your city. You can also ask Sajda to suggest an approximate city.
 3. Choose whether to start Sajda with Windows and finish setup.
 4. Hover over the screen edge to open the panel. Use the gear icon to change its settings, or open Sajda from the Windows notification area.
