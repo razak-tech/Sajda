@@ -20,7 +20,7 @@ const maxTrigger = 12
 const maxDelay = 1000
 const delayStep = 20
 const sliderMarks = 28
-const sliderTickInterval = 30
+const sliderTickInterval = 36
 const exitGrace = 400
 const retractDuration = 200
 const reminderDuration = 9000
@@ -81,7 +81,7 @@ function SegmentedSlider({
   scale: readonly [string, string, string]
   presets?: readonly [number, number, number]
   change: (value: number) => void
-  tick: () => void
+  tick: (crossedMarks?: number) => void
   onDragChange: (slider: string | null) => void
 }) {
   const progress = (value - min) / (max - min)
@@ -154,10 +154,11 @@ function SegmentedSlider({
           const active = drag.current
           if (active?.pointer !== event.pointerId) return
           const mark = markAt(event.clientX, active.left, active.width)
-          if (mark === active.lastMark) return
+          const crossedMarks = Math.abs(mark - active.lastMark)
+          if (crossedMarks === 0) return
           active.lastMark = mark
           active.crossedMark = true
-          tick()
+          tick(crossedMarks)
         }}
         onPointerUp={(event) => endDrag(event.pointerId, true)}
         onPointerCancel={(event) => endDrag(event.pointerId)}
@@ -184,7 +185,7 @@ function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChang
   moving: boolean
   onChange: (prefs: EdgePrefs) => void
   onSliderDrag: (slider: string | null) => void
-  tick: () => void
+  tick: (crossedMarks?: number) => void
 }) {
   function save(key: string, value: string) {
     localStorage.setItem(key, value)
@@ -342,7 +343,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const frame = useRef<HTMLElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const previousView = useRef(view)
-  const sliderTickSentAt = useRef(-Infinity)
+  const sliderTick = useRef<{ nextAt: number; timer?: number }>({ nextAt: 0 })
   const soundSequence = useRef(Math.floor(performance.timeOrigin * 1_000))
   const settingsPointerEntered = useRef(false)
   const appliedVerticalPosition = useRef(prefs.verticalPosition)
@@ -351,15 +352,38 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const sendSound = useCallback((effect: EdgeSound) => {
     if (isTauri()) void invoke('edge_sound', { effect, sequence: ++soundSequence.current }).catch(() => undefined)
   }, [])
+  const clearQueuedSliderTick = useCallback(() => {
+    window.clearTimeout(sliderTick.current.timer)
+    sliderTick.current.timer = undefined
+  }, [])
+  useEffect(() => clearQueuedSliderTick, [clearQueuedSliderTick, prefs.sounds, view])
+
+  const playSliderTick = useCallback((crossedMarks = 1) => {
+    if (!prefs.sounds || !isTauri()) return
+    const playback = sliderTick.current
+    if (playback.timer !== undefined) return
+
+    const play = () => {
+      playback.timer = undefined
+      playback.nextAt = performance.now() + sliderTickInterval
+      sendSound('tick')
+    }
+    const wait = playback.nextAt - performance.now()
+    if (wait > 0) {
+      playback.timer = window.setTimeout(play, wait)
+      return
+    }
+
+    play()
+    // A fast sweep may cross several marks in one event. Keep one follow-up tick.
+    if (crossedMarks > 1) playback.timer = window.setTimeout(play, sliderTickInterval)
+  }, [prefs.sounds, sendSound])
+
   const playEdgeSound = useCallback((effect: EdgeSound, soundPreferenceChanged = false) => {
     if ((!prefs.sounds && !soundPreferenceChanged) || !isTauri()) return
-    if (effect === 'tick') {
-      const time = performance.now()
-      if (time - sliderTickSentAt.current < sliderTickInterval) return
-      sliderTickSentAt.current = time
-    }
+    clearQueuedSliderTick()
     sendSound(effect)
-  }, [prefs.sounds, sendSound])
+  }, [clearQueuedSliderTick, prefs.sounds, sendSound])
   useEffect(() => {
     if (!isTauri() || view !== 'settings') return
     let disposed = false
@@ -714,7 +738,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
         }
         if (event.key !== 'Escape' || event.defaultPrevented || phase) return
         if (back) {
-          playEdgeSound('tab')
+          if (view !== 'settings') playEdgeSound('tab')
           back()
         } else {
           close()
@@ -727,7 +751,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
         className={`panel-content ${settingsView ? 'settings-content' : workspace ? 'workspace-content view-content' : 'prayer-content view-content'}`}>
         {workspace ? renderWorkspace((section) => <EdgePicker section={section} ar={ar} prefs={prefs} displays={displays} visibleEdge={edge === 'off' ? lastEdge : edge}
           moving={Boolean(phase)} onChange={updatePrefs} onSliderDrag={setDraggingSlider}
-          tick={() => playEdgeSound('tick')} />, () => playEdgeSound('tab'))
+          tick={playSliderTick} />, () => playEdgeSound('tab'))
           : renderPrayers(now, () => navigate(showSettings))}
       </div>
     </main>}

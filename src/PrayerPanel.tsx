@@ -40,7 +40,7 @@ export function PrayerPanel({ ar, city, timezone, schedule, now, offline, loadin
       <span className="prayer-city" title={city}><img src={locationIcon} alt="" /><bdi>{city}</bdi></span>
       <div className="prayer-clock" dir="ltr">
         <time className="caption local-time">{localTime}</time>
-        <button type="button" className="icon" data-ui-sound="tab" onClick={openSettings}
+        <button type="button" className="icon" data-ui-sound="none" onClick={openSettings}
           aria-label={ar ? 'الإعدادات' : 'Settings'}>
           <img src={settingsIcon} alt="" />
         </button>
