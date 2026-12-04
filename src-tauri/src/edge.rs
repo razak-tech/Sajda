@@ -55,13 +55,32 @@ impl HoverRegion {
     }
 }
 
+#[derive(Clone, Copy)]
+struct HoverTargets {
+    activation: HoverRegion,
+    hint_edge: Option<HoverRegion>,
+}
+
+impl HoverTargets {
+    fn sample(self, cursor: PhysicalPosition<f64>) -> HoverEvent {
+        let inside = self.activation.contains(cursor);
+        HoverEvent {
+            mode: self.activation.mode,
+            inside,
+            near_edge: self.hint_edge.is_some_and(|edge| inside || edge.contains(cursor)),
+        }
+    }
+}
+
 #[derive(Default)]
-pub struct HoverTracker(Mutex<Option<HoverRegion>>);
+pub struct HoverTracker(Mutex<Option<HoverTargets>>);
 
 #[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct HoverEvent {
     mode: EdgeMode,
     inside: bool,
+    near_edge: bool,
 }
 
 pub fn start_hover_tracking(app: AppHandle) {
@@ -71,16 +90,13 @@ pub fn start_hover_tracking(app: AppHandle) {
         };
         let mut previous = None;
         loop {
-            let region = *app
+            let targets = *app
                 .state::<HoverTracker>()
                 .0
                 .lock()
                 .expect("edge hover lock");
-            let event = region.and_then(|region| {
-                app.cursor_position().ok().map(|cursor| HoverEvent {
-                    mode: region.mode,
-                    inside: region.contains(cursor),
-                })
+            let event = targets.and_then(|targets| {
+                app.cursor_position().ok().map(|cursor| targets.sample(cursor))
             });
             if event != previous {
                 if let Some(event) = &event {
@@ -88,12 +104,12 @@ pub fn start_hover_tracking(app: AppHandle) {
                 }
                 previous = event;
             }
-            tokio::time::sleep(Duration::from_millis(if region.is_some() {
-                40
-            } else {
-                120
-            }))
-            .await;
+            let interval = match targets.map(|targets| targets.activation.mode) {
+                Some(EdgeMode::Handle) => 16,
+                Some(_) => 40,
+                None => 120,
+            };
+            tokio::time::sleep(Duration::from_millis(interval)).await;
         }
     });
 }
@@ -107,12 +123,14 @@ pub enum HoverSize {
 }
 
 impl HoverSize {
-    fn length(self) -> u32 {
-        match self {
-            Self::Small => 110,
-            Self::Medium => 180,
-            Self::Large => 260,
-        }
+    fn length(self, side: bool) -> u32 {
+        let extra = match self {
+            Self::Small => 0,
+            Self::Medium => 70,
+            Self::Large => 150,
+        };
+        let hint_length = if side { 110 } else { 344 };
+        hint_length + extra
     }
 }
 
@@ -289,13 +307,79 @@ fn trigger_size(
     thickness: u32,
     scale: f64,
 ) -> PhysicalSize<u32> {
-    let length = (f64::from(hover_size.length()) * scale).round() as u32;
+    let length = (f64::from(hover_size.length(side)) * scale).round() as u32;
     let thickness = thickness.clamp(1, 12);
     if side {
         PhysicalSize::new(thickness, length)
     } else {
         PhysicalSize::new(length, thickness)
     }
+}
+
+fn handle_surface_size(
+    side: bool,
+    hover_size: HoverSize,
+    thickness: u32,
+    scale: f64,
+) -> PhysicalSize<u32> {
+    let mut size = trigger_size(side, hover_size, thickness, scale);
+    // Reserve room for the hint to grow inward while the activation strip stays fixed.
+    let visual_depth = (11.0 * scale).ceil() as u32;
+    let visual_length = if side { 118.0 } else { 366.0 };
+    let visual_length = (visual_length * scale).ceil() as u32;
+    if side {
+        size.width = size.width.max(visual_depth);
+        size.height = size.height.max(visual_length);
+    } else {
+        size.width = size.width.max(visual_length);
+        size.height = size.height.max(visual_depth);
+    }
+    size
+}
+
+fn handle_hover_region(
+    mut region: HoverRegion,
+    edge: &str,
+    hover_size: HoverSize,
+    thickness: u32,
+    scale: f64,
+) -> HoverRegion {
+    let side = matches!(edge, "left" | "right");
+    let target = trigger_size(side, hover_size, thickness, scale);
+    let width = region.size.width.min(target.width);
+    let height = region.size.height.min(target.height);
+    let extra_width = region.size.width - width;
+    let extra_height = region.size.height - height;
+    if side {
+        if edge == "right" {
+            region.origin.x += extra_width as i32;
+        }
+        region.origin.y += (extra_height / 2) as i32;
+    } else {
+        region.origin.x += (extra_width / 2) as i32;
+    }
+    region.size = PhysicalSize::new(width, height);
+    region
+}
+
+fn hint_edge_region(
+    edge: &str,
+    mut origin: PhysicalPosition<i32>,
+    mut size: PhysicalSize<u32>,
+    scale: f64,
+) -> HoverRegion {
+    let depth = (12.0 * scale).ceil() as u32;
+    match edge {
+        "left" | "right" => {
+            let width = size.width.min(depth);
+            if edge == "right" {
+                origin.x += (size.width - width) as i32;
+            }
+            size.width = width;
+        }
+        _ => size.height = size.height.min(depth),
+    }
+    HoverRegion { origin, size, mode: EdgeMode::Handle }
 }
 
 fn side_panel_offset(
@@ -405,11 +489,12 @@ pub fn edge_layout(
     display_id: String,
     interactive: bool,
     track_hover: bool,
+    location_hint: bool,
 ) -> Result<Option<PhysicalSize<u32>>, String> {
     if window.label() != "edge" {
         return Err("Invalid window".into());
     }
-    let layout = || -> tauri::Result<Option<HoverRegion>> {
+    let layout = || -> tauri::Result<Option<(PhysicalSize<u32>, Option<HoverTargets>)>> {
         if mode == EdgeMode::Hidden {
             window.hide()?;
             return Ok(None);
@@ -433,7 +518,7 @@ pub fn edge_layout(
         let size = match mode {
             EdgeMode::Alert => scaled(400.0, 98.0),
             EdgeMode::Panel => panel,
-            _ => trigger_size(side, hover_size, trigger_thickness, scale),
+            _ => handle_surface_size(side, hover_size, trigger_thickness, scale),
         };
         let size = PhysicalSize::new(
             size.width.min(area.size.width),
@@ -466,19 +551,28 @@ pub fn edge_layout(
         if interactive && !window.is_focused()? {
             window.set_focus()?;
         }
-        Ok(Some(HoverRegion {
-            origin,
-            size: window.inner_size()?,
-            mode,
-        }))
+        let size = window.inner_size()?;
+        let region = HoverRegion { origin, size, mode };
+        let targets = match mode {
+            EdgeMode::Handle if track_hover => Some(HoverTargets {
+                activation: handle_hover_region(region, &edge, hover_size, trigger_thickness, scale),
+                hint_edge: location_hint.then(|| {
+                    hint_edge_region(&edge, *monitor.position(), *monitor.size(), scale)
+                }),
+            }),
+            EdgeMode::Panel if track_hover => Some(HoverTargets {
+                activation: region,
+                hint_edge: None,
+            }),
+            _ => None,
+        };
+        Ok(Some((size, targets)))
     };
     let tracker = window.state::<HoverTracker>();
     match layout() {
-        Ok(region) => {
-            *tracker.0.lock().expect("edge hover lock") = region.filter(|region| {
-                track_hover && matches!(region.mode, EdgeMode::Handle | EdgeMode::Panel)
-            });
-            Ok(region.map(|region| region.size))
+        Ok(surface) => {
+            *tracker.0.lock().expect("edge hover lock") = surface.and_then(|(_, targets)| targets);
+            Ok(surface.map(|(size, _)| size))
         }
         Err(error) => {
             *tracker.0.lock().expect("edge hover lock") = None;
@@ -495,7 +589,7 @@ mod tests {
     fn edge_trigger_keeps_physical_thickness_at_high_dpi() {
         assert_eq!(
             trigger_size(false, HoverSize::Small, 3, 1.5),
-            PhysicalSize::new(165, 3)
+            PhysicalSize::new(516, 3)
         );
         assert_eq!(
             trigger_size(true, HoverSize::Large, 3, 1.5),
@@ -505,6 +599,68 @@ mod tests {
             trigger_size(true, HoverSize::Medium, 20, 1.0),
             PhysicalSize::new(12, 180)
         );
+    }
+
+    #[test]
+    fn hint_surface_depth_does_not_change_physical_hover_thickness() {
+        let top = HoverRegion {
+            origin: PhysicalPosition::new(30, 10),
+            size: handle_surface_size(false, HoverSize::Small, 3, 1.5),
+            mode: EdgeMode::Handle,
+        };
+        assert_eq!(top.size, PhysicalSize::new(549, 17));
+        let top_hover = handle_hover_region(top, "top", HoverSize::Small, 3, 1.5);
+        assert_eq!(top_hover.size, PhysicalSize::new(516, 3));
+        assert!(top_hover.contains(PhysicalPosition::new(50.0, 12.0)));
+        assert!(!top_hover.contains(PhysicalPosition::new(50.0, 13.0)));
+        assert!(!top_hover.contains(PhysicalPosition::new(45.0, 12.0)));
+
+        let right = HoverRegion {
+            origin: PhysicalPosition::new(100, 30),
+            size: handle_surface_size(true, HoverSize::Small, 3, 1.5),
+            mode: EdgeMode::Handle,
+        };
+        assert_eq!(right.size, PhysicalSize::new(17, 177));
+        let right_hover = handle_hover_region(right, "right", HoverSize::Small, 3, 1.5);
+        assert_eq!(right_hover.size, PhysicalSize::new(3, 165));
+        assert!(!right_hover.contains(PhysicalPosition::new(113.0, 50.0)));
+        assert!(right_hover.contains(PhysicalPosition::new(116.0, 50.0)));
+        assert!(!right_hover.contains(PhysicalPosition::new(116.0, 35.0)));
+    }
+
+    #[test]
+    fn selected_edge_reveals_the_hint_without_expanding_the_activation_strip() {
+        let origin = PhysicalPosition::new(-1920, -100);
+        let size = PhysicalSize::new(1920, 1080);
+        let targets = HoverTargets {
+            activation: HoverRegion {
+                origin: PhysicalPosition::new(-3, 425),
+                size: PhysicalSize::new(3, 110),
+                mode: EdgeMode::Handle,
+            },
+            hint_edge: Some(hint_edge_region("right", origin, size, 1.5)),
+        };
+        for y in [-100.0, 979.0] {
+            let event = targets.sample(PhysicalPosition::new(-18.0, y));
+            assert!(event.near_edge);
+            assert!(!event.inside);
+        }
+        let event = targets.sample(PhysicalPosition::new(-1.0, 450.0));
+        assert!(event.near_edge && event.inside);
+        for x in [-1920.0, -19.0, 0.0] {
+            assert!(!targets.sample(PhysicalPosition::new(x, 450.0)).near_edge);
+        }
+        let without_hint = HoverTargets { hint_edge: None, ..targets };
+        let event = without_hint.sample(PhysicalPosition::new(-1.0, 450.0));
+        assert!(event.inside && !event.near_edge);
+
+        let top = hint_edge_region("top", origin, size, 1.0);
+        assert!(top.contains(PhysicalPosition::new(-1920.0, -89.0)));
+        assert!(top.contains(PhysicalPosition::new(-1.0, -100.0)));
+        assert!(!top.contains(PhysicalPosition::new(-1.0, -88.0)));
+        let left = hint_edge_region("left", origin, size, 1.0);
+        assert!(left.contains(PhysicalPosition::new(-1909.0, 979.0)));
+        assert!(!left.contains(PhysicalPosition::new(-1908.0, 979.0)));
     }
 
     #[test]

@@ -55,6 +55,7 @@ function edgePreferences() {
     delay: Number.isInteger(savedDelay) && savedDelay >= 0 && savedDelay <= maxDelay && savedDelay % delayStep === 0
       ? savedDelay : 180,
     sounds: localStorage.getItem('sajda.edge.sounds') === 'true',
+    locationHint: localStorage.getItem('sajda.edge.location-hint') !== 'false',
     hoverSize: sizeOptions.find(({ value }) => value === localStorage.getItem('sajda.edge.hover-size'))?.value ?? 'small',
     triggerThickness: Number.isInteger(savedThickness) ? Math.max(minTrigger, Math.min(maxTrigger, savedThickness)) : 3,
   }
@@ -246,7 +247,17 @@ function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChang
     </>
   }
   if (section === 'trigger') {
+    const hintLabel = ar ? 'تلميح موضع الشريط' : 'Edge Location Hint'
     return <>
+      <div className="edge-control">
+        <label className="sound-choice"><strong>{hintLabel}</strong>
+          <Switch label={hintLabel} checked={prefs.locationHint}
+            change={(enabled) => save('sajda.edge.location-hint', String(enabled))} />
+        </label>
+        <p className="caption">{ar
+          ? 'يُبرز موضع الشريط عند الاقتراب من أي نقطة على الحافة المحددة.'
+          : 'Highlights the trigger when you approach anywhere along the selected edge.'}</p>
+      </div>
       <div className="edge-control">
         <strong id="hover-area-label">{ar ? 'حجم منطقة التفعيل' : 'Trigger Area Size'}</strong>
         <p className="caption">{ar ? 'طول منطقة التحويم على امتداد الحافة.' : 'Length of the hover area along the screen edge.'}</p>
@@ -282,7 +293,7 @@ function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChang
   </label>
 }
 
-type EdgeHover = { mode: 'handle' | 'panel'; inside: boolean }
+type EdgeHover = { mode: 'handle' | 'panel'; inside: boolean; nearEdge: boolean }
 type EdgeAction = 'open' | 'toggle' | 'settings' | 'close'
 type EdgeMode = 'hidden' | 'handle' | 'panel' | 'alert'
 type ViewportSize = { width: number; height: number }
@@ -324,7 +335,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const soundSequence = useRef(Math.floor(performance.timeOrigin * 1_000))
   const settingsPointerEntered = useRef(false)
   const appliedVerticalPosition = useRef(prefs.verticalPosition)
-  const { hoverSize, triggerThickness, verticalPosition, panelHeight } = prefs
+  const { hoverSize, triggerThickness, verticalPosition, panelHeight, locationHint } = prefs
   const phase = relocation?.phase
   const sendSound = useCallback((effect: EdgeSound) => {
     if (isTauri()) void invoke('edge_sound', { effect, sequence: ++soundSequence.current }).catch(() => undefined)
@@ -469,8 +480,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       appliedVerticalPosition.current = position
       return isTauri()
         ? invoke<ViewportSize | null>('edge_layout', {
-          edge, mode, hoverSize, triggerThickness, interactive, trackHover, verticalPosition: position, panelHeight,
-          displayId: prefs.displayId,
+          edge, mode, hoverSize, triggerThickness, interactive, trackHover, locationHint,
+          verticalPosition: position, panelHeight, displayId: prefs.displayId,
         })
         : Promise.resolve(null)
     }
@@ -577,7 +588,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       if (waitForResize) window.removeEventListener('resize', waitForResize)
     }
   }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase, verticalDragging,
-    verticalPosition, panelHeight, prefs.displayId])
+    verticalPosition, panelHeight, locationHint, prefs.displayId])
   const showPanel = useCallback(() => {
     setClosing(false)
     open(true)
@@ -659,7 +670,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
         playEdgeSound(target.checked ? 'enable' : 'disable', Boolean(target.closest('[data-sound-preference]')))
       }
     }}>
-    {mode==='handle' && canPaint && <button className="grip" data-ui-sound="none" aria-label={ar ? 'فتح سجدة' : 'Open Sajda'} onClick={() => {
+    {mode==='handle' && canPaint && <button className="grip" data-engaged={locationHint && pointer?.mode === 'handle' && pointer.nearEdge}
+      data-ui-sound="none" aria-label={ar ? 'فتح سجدة' : 'Open Sajda'} onClick={() => {
       showPanel()
       setPinned(false)
     }}/>}

@@ -12,6 +12,18 @@
   transition: none;
 }
 
+@property --edge-hint-depth {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 5px;
+}
+
+@property --edge-hint-extension {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .grip {
   display: grid;
   place-items: start center;
@@ -24,17 +36,40 @@
 
 .grip::after {
   content: "";
-  width: min(110px, 100%);
-  height: min(6px, 100%);
-  border-radius: 0 0 var(--edge-radius) var(--edge-radius);
-  background: #14151a;
+  width: min(calc(344px + var(--edge-hint-extension, 0px)), 100%);
+  height: min(var(--edge-hint-depth, 5px), 100%);
+  background: #000;
+  clip-path: polygon(
+    0 0, 100% 0, calc(100% - 4px) 30%, calc(100% - 11px) 68%, calc(100% - 24px) 100%,
+    24px 100%, 11px 68%, 4px 30%
+  );
 }
 
 .left .grip, .right .grip { place-items: center start; direction: ltr; }
 .right .grip { justify-items: end; }
-.left .grip::after, .right .grip::after { width: min(6px, 100%); height: min(110px, 100%); }
-.left .grip::after { border-radius: 0 var(--edge-radius) var(--edge-radius) 0; }
-.right .grip::after { border-radius: var(--edge-radius) 0 0 var(--edge-radius); }
+.left .grip::after, .right .grip::after {
+  width: min(var(--edge-hint-depth, 5px), 100%);
+  height: min(calc(110px + var(--edge-hint-extension, 0px)), 100%);
+  clip-path: polygon(
+    0 0, 30% 3px, 68% 7px, 100% 14px, 100% calc(100% - 14px),
+    68% calc(100% - 7px), 30% calc(100% - 3px), 0 100%
+  );
+}
+.right .grip::after { transform: scaleX(-1); }
+
+.grip[data-engaged=true]::after {
+  --edge-hint-depth: 11px;
+  --edge-hint-extension: 22px;
+}
+.left .grip[data-engaged=true]::after, .right .grip[data-engaged=true]::after {
+  --edge-hint-extension: 8px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .grip::after {
+    transition: --edge-hint-depth 150ms ease-out, --edge-hint-extension 150ms ease-out;
+  }
+}
 
 .app-window, .theme-swatch {
   --paper: #f5f4f0;
