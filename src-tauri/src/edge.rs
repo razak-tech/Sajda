@@ -631,7 +631,7 @@ pub fn edge_layout(
             )
         };
         let size = match mode {
-            EdgeMode::Alert => scaled(400.0, 98.0),
+            EdgeMode::Alert => scaled(416.0, 114.0),
             EdgeMode::Panel => panel,
             _ => handle_surface_size(side, hover_size, trigger_thickness, scale),
         };

@@ -23,6 +23,8 @@ const sliderMarks = 28
 const sliderTickInterval = 30
 const exitGrace = 400
 const retractDuration = 200
+const reminderDuration = 9000
+const reminderExitDuration = 180
 const relocationRetract = 150
 const relocationPause = 225
 const relocationReveal = 260
@@ -334,7 +336,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const [relocation, setRelocation] = useState<Relocation | null>(null)
   const [pointer, setPointer] = useState<EdgeHover | null>(null)
   const [selectMenuOpen, setSelectMenuOpen] = useState(false)
-  const [alert,notify] = useState<Occurrence|null>(null)
+  const [alert, notify] = useState<Occurrence | null>(null)
+  const [alertLeaving, setAlertLeaving] = useState(false)
   const [now,tick] = useState(Date.now)
   const frame = useRef<HTMLElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -414,6 +417,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     }
   })
   const handleAlert = useEffectEvent((occurrence: Occurrence) => {
+    setAlertLeaving(false)
     notify(occurrence)
     if (!pinned && view === 'prayers') collapse()
   })
@@ -479,11 +483,15 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     const timer = setInterval(()=>tick(Date.now()),500)
     return ()=>clearInterval(timer)
   },[showingPrayers])
-  useEffect(()=>{
+  useEffect(() => {
     if (!alert) return
-    const id=setTimeout(()=>notify(null),9000)
-    return ()=>clearTimeout(id)
-  },[alert])
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const timer = window.setTimeout(
+      () => alertLeaving ? notify(null) : setAlertLeaving(true),
+      alertLeaving ? (reducedMotion ? 0 : reminderExitDuration) : reminderDuration,
+    )
+    return () => clearTimeout(timer)
+  }, [alert, alertLeaving])
   const previousPaintedMode = useEffectEvent(() => paintedMode)
   const boundsPreviewPending = useEffectEvent(() => previewingBounds)
   useEffect(() => {
@@ -648,16 +656,24 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   }, [pointer, mode, interactive, canPaint, closing, phase, fullscreenBlocked, prefs.delay, showPanel, settingsWorkspace, trackHover, selectMenuOpen,
     draggingSlider, verticalDragging, previewingBounds])
   const alertName = alert && (ar ? arabicPrayers[alert.name] : alert.name)
-  const reminder = alert && <button type="button" className={'reminder ' + alert.name} onClick={() => notify(null)}
+  const reminder = alert && <button key={alert.instant} type="button" className={'reminder ' + alert.name}
+    data-leaving={alertLeaving} onClick={() => setAlertLeaving(true)}
     aria-label={ar ? `إغلاق تذكير ${alertName}، ${alert.time}` : `Dismiss ${alertName} reminder, ${alert.time}`}>
     <img className="reminder-art" src={prayerArtwork[alert.name]} alt="" />
-    <small>{ar ? 'حان وقت الصلاة' : 'Time to pray'} · <bdi>{alert.time}</bdi></small>
-    <strong>{alertName}</strong>
+    <span className="reminder-copy">
+      <small>{ar ? 'حان وقت الصلاة' : 'Time to pray'}</small>
+      <span className="reminder-details">
+        <strong>{alertName}</strong>
+        <time><bdi>{alert.time}</bdi></time>
+      </span>
+    </span>
+    <span className="reminder-dismiss" aria-hidden="true">×</span>
   </button>
   return <div className={['edge', edge, mode, closing && !phase ? 'closing' : ''].join(' ')}
     data-relocation={phase} data-fullscreen-blocked={fullscreenBlocked && (mode === 'handle' || mode === 'panel')}
     dir={ar ? 'rtl' : 'ltr'} style={{
       '--edge-radius': `${prefs.radius}px`, '--retract-duration': `${retractDuration}ms`,
+      '--reminder-duration': `${reminderDuration}ms`, '--reminder-exit-duration': `${reminderExitDuration}ms`,
       '--relocation-retract': `${relocationRetract}ms`, '--relocation-reveal': `${relocationReveal}ms`,
     } as CSSProperties}
     onClickCapture={({ target }) => {
