@@ -423,15 +423,15 @@ fn handle_surface_size(
     scale: f64,
 ) -> PhysicalSize<u32> {
     let mut size = trigger_size(side, hover_size, thickness, scale);
-    // Reserve room for the hint to grow inward while the activation strip stays fixed.
+    // Match the room reserved for the hint animation in edge.css.
     let visual_depth = (11.0 * scale).ceil() as u32;
-    let visual_length = if side { 118.0 } else { 366.0 };
-    let visual_length = (visual_length * scale).ceil() as u32;
+    let extension = if side { 8.0 } else { 22.0 };
+    let extension = (extension * scale).ceil() as u32;
     if side {
         size.width = size.width.max(visual_depth);
-        size.height = size.height.max(visual_length);
+        size.height += extension;
     } else {
-        size.width = size.width.max(visual_length);
+        size.width += extension;
         size.height = size.height.max(visual_depth);
     }
     size
@@ -722,6 +722,24 @@ mod tests {
             trigger_size(true, HoverSize::Medium, 20, 1.0),
             PhysicalSize::new(12, 180)
         );
+    }
+
+    #[test]
+    fn trigger_size_presets_change_the_length_of_the_hint_surface() {
+        for (preset, side_length, top_length) in [
+            (HoverSize::Small, 110, 344),
+            (HoverSize::Medium, 180, 414),
+            (HoverSize::Large, 260, 494),
+        ] {
+            assert_eq!(
+                handle_surface_size(true, preset, 3, 1.0),
+                PhysicalSize::new(11, side_length + 8),
+            );
+            assert_eq!(
+                handle_surface_size(false, preset, 3, 1.0),
+                PhysicalSize::new(top_length + 22, 11),
+            );
+        }
     }
 
     #[test]

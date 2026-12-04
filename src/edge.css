@@ -25,6 +25,7 @@
 }
 
 .grip {
+  --edge-hint-reserve: 22px;
   display: grid;
   place-items: start center;
   width: 100%;
@@ -35,8 +36,9 @@
 }
 
 .grip::after {
+  --edge-hint-length: max(0px, calc(100% - var(--edge-hint-reserve) + var(--edge-hint-extension, 0px)));
   content: "";
-  width: min(calc(344px + var(--edge-hint-extension, 0px)), 100%);
+  width: var(--edge-hint-length);
   height: min(var(--edge-hint-depth, 5px), 100%);
   background: #000;
   clip-path: polygon(
@@ -45,11 +47,15 @@
   );
 }
 
-.left .grip, .right .grip { place-items: center start; direction: ltr; }
+.left .grip, .right .grip {
+  --edge-hint-reserve: 8px;
+  place-items: center start;
+  direction: ltr;
+}
 .right .grip { justify-items: end; }
 .left .grip::after, .right .grip::after {
   width: min(var(--edge-hint-depth, 5px), 100%);
-  height: min(calc(110px + var(--edge-hint-extension, 0px)), 100%);
+  height: var(--edge-hint-length);
   clip-path: polygon(
     0 0, 30% 3px, 68% 7px, 100% 14px, 100% calc(100% - 14px),
     68% calc(100% - 7px), 30% calc(100% - 3px), 0 100%
@@ -59,10 +65,7 @@
 
 .grip[data-engaged=true]::after {
   --edge-hint-depth: 11px;
-  --edge-hint-extension: 22px;
-}
-.left .grip[data-engaged=true]::after, .right .grip[data-engaged=true]::after {
-  --edge-hint-extension: 8px;
+  --edge-hint-extension: var(--edge-hint-reserve);
 }
 
 @media (prefers-reduced-motion: no-preference) {

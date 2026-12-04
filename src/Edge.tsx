@@ -230,22 +230,15 @@ function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChang
     </>
   }
   if (section === 'shape') {
-    return <>
-      <div className="edge-control">
-        <strong id="panel-height-label">{ar ? 'الارتفاع' : 'Height'}</strong>
-        <div className="edge-options" role="group" aria-labelledby="panel-height-label">
-          {sizeOptions.map(({ value, en, ar: label }) => <button key={value} aria-pressed={prefs.panelHeight === value}
-            onClick={() => {
-              if (value !== prefs.panelHeight) save('sajda.edge.panel-height', value)
-            }}>{ar ? label : en}</button>)}
-        </div>
+    return <div className="edge-control">
+      <strong id="panel-height-label">{ar ? 'الارتفاع' : 'Height'}</strong>
+      <div className="edge-options" role="group" aria-labelledby="panel-height-label">
+        {sizeOptions.map(({ value, en, ar: label }) => <button key={value} aria-pressed={prefs.panelHeight === value}
+          onClick={() => {
+            if (value !== prefs.panelHeight) save('sajda.edge.panel-height', value)
+          }}>{ar ? label : en}</button>)}
       </div>
-      <label className="sound-choice"><strong>{ar ? 'استدارة الزوايا' : 'Corner Radius'}</strong>
-        <select value={prefs.radius} onChange={(event) => save('sajda.edge.radius', event.target.value)}>
-          {radii.map((value) => <option key={value} value={value}>{value} px</option>)}
-        </select>
-      </label>
-    </>
+    </div>
   }
   if (section === 'hover') {
     const fullscreenLabel = ar ? 'حماية ملء الشاشة' : 'Fullscreen Protection'
@@ -273,7 +266,9 @@ function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChang
       </div>
       <div className="edge-control">
         <strong id="hover-area-label">{ar ? 'حجم منطقة التفعيل' : 'Trigger Area Size'}</strong>
-        <p className="caption">{ar ? 'طول منطقة التحويم على امتداد الحافة.' : 'Length of the hover area along the screen edge.'}</p>
+        <p className="caption">{ar
+          ? 'طول الشريط المرئي ومنطقة التفعيل على امتداد الحافة.'
+          : 'Length of the visible strip and its activation area along the screen edge.'}</p>
         <div className="edge-options" role="group" aria-labelledby="hover-area-label">
           {sizeOptions.map(({ value, en, ar: label }) => <button key={value}
             aria-pressed={prefs.hoverSize === value} onClick={() => save('sajda.edge.hover-size', value)}>
