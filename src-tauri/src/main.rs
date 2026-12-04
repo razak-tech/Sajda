@@ -86,6 +86,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             edge::edge_layout,
+            edge::edge_can_open,
             edge::list_displays,
             edge::take_edge_action,
             search_cities,

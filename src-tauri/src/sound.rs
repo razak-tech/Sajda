@@ -48,7 +48,6 @@ pub enum EdgeSound {
     Retract,
     Tab,
     Tick,
-    Slide,
     Press,
     Select,
     Enable,
@@ -59,24 +58,13 @@ pub enum EdgeSound {
 struct EdgePlayback {
     sequence: u64,
     active: Option<EdgeSound>,
-    slide: Option<SliderLoop>,
-}
-
-#[cfg(windows)]
-struct SliderLoop {
-    started_at: u64,
-    renewed_at: std::time::Instant,
 }
 
 #[cfg(windows)]
 static EDGE_PLAYBACK: std::sync::Mutex<EdgePlayback> = std::sync::Mutex::new(EdgePlayback {
     sequence: 0,
     active: None,
-    slide: None,
 });
-
-#[cfg(windows)]
-const SLIDER_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(82);
 
 #[tauri::command]
 pub fn edge_sound(effect: Option<EdgeSound>, sequence: u64) -> Result<(), String> {
@@ -85,10 +73,8 @@ pub fn edge_sound(effect: Option<EdgeSound>, sequence: u64) -> Result<(), String
 
 #[cfg(windows)]
 fn update_edge_playback(effect: Option<EdgeSound>, sequence: u64) -> Result<(), String> {
-    use std::{ptr::null_mut, time::Instant};
-    use windows_sys::Win32::Media::Audio::{
-        PlaySoundW, SND_ASYNC, SND_LOOP, SND_MEMORY, SND_NODEFAULT,
-    };
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
 
     let mut playback = EDGE_PLAYBACK.lock().map_err(|error| error.to_string())?;
     if sequence <= playback.sequence {
@@ -98,41 +84,22 @@ fn update_edge_playback(effect: Option<EdgeSound>, sequence: u64) -> Result<(), 
     playback.sequence = sequence;
     let Ok(_slot) = PLAYBACK.try_lock() else {
         playback.active = None;
-        playback.slide = None;
         return Ok(());
     };
-    if effect == Some(EdgeSound::Slide) {
-        if let Some(slide) = &mut playback.slide {
-            slide.renewed_at = Instant::now();
-            return Ok(());
-        }
-    }
-
     let played = match effect {
         Some(effect) => {
             // The WAV is embedded and stays valid after asynchronous playback starts.
             let wave = edge_wave(effect);
-            let mut flags = SND_ASYNC | SND_MEMORY | SND_NODEFAULT;
-            if effect == EdgeSound::Slide {
-                flags |= SND_LOOP;
-            }
+            let flags = SND_ASYNC | SND_MEMORY | SND_NODEFAULT;
             unsafe { PlaySoundW(wave.as_ptr().cast(), null_mut(), flags) }
         }
-        None if matches!(playback.active, Some(EdgeSound::Tick | EdgeSound::Slide)) => {
+        None if playback.active == Some(EdgeSound::Tick) => {
             // A slider release must never interrupt another effect or a prayer reminder.
             stop_interface_sound()
         }
         None => return Ok(()),
     };
     playback.active = (played != 0).then_some(effect).flatten();
-    playback.slide = None;
-    if playback.active == Some(EdgeSound::Slide) {
-        playback.slide = Some(SliderLoop {
-            started_at: sequence,
-            renewed_at: Instant::now(),
-        });
-        tauri::async_runtime::spawn(stop_idle_slider_loop(sequence));
-    }
     (played != 0)
         .then_some(())
         .ok_or_else(|| "Could not update interface sound".into())
@@ -144,33 +111,6 @@ fn stop_interface_sound() -> i32 {
     use windows_sys::Win32::Media::Audio::PlaySoundW;
 
     unsafe { PlaySoundW(null(), null_mut(), 0) }
-}
-
-#[cfg(windows)]
-async fn stop_idle_slider_loop(started_at: u64) {
-    let mut delay = SLIDER_IDLE_TIMEOUT;
-    loop {
-        tokio::time::sleep(delay).await;
-        let Ok(mut playback) = EDGE_PLAYBACK.lock() else {
-            return;
-        };
-        let Some(slide) = playback
-            .slide
-            .as_ref()
-            .filter(|slide| slide.started_at == started_at)
-        else {
-            return;
-        };
-        delay = SLIDER_IDLE_TIMEOUT.saturating_sub(slide.renewed_at.elapsed());
-        if delay.is_zero() {
-            if let Ok(_slot) = PLAYBACK.try_lock() {
-                stop_interface_sound();
-            }
-            playback.active = None;
-            playback.slide = None;
-            return;
-        }
-    }
 }
 
 #[cfg(windows)]
@@ -222,7 +162,6 @@ fn edge_wave(effect: EdgeSound) -> &'static [u8] {
         }
         EdgeSound::Select => include_bytes!("../assets/sounds/control-click.wav"),
         EdgeSound::Tick => include_bytes!("../assets/sounds/slider-tick.wav"),
-        EdgeSound::Slide => include_bytes!("../assets/sounds/slider-loop.wav"),
         EdgeSound::Enable => include_bytes!("../assets/sounds/switch-on.wav"),
         EdgeSound::Disable => include_bytes!("../assets/sounds/switch-off.wav"),
     }
@@ -405,41 +344,6 @@ mod tests {
             }
             preview_sound(Sound::Soft).await.unwrap();
             preview_sound(Sound::Chime).await.unwrap();
-        });
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "plays repeated slider audio on the default Windows output device"]
-    fn windows_slider_loop_stops_on_release_and_idle() {
-        use super::{EDGE_PLAYBACK, EdgeSound, edge_sound};
-
-        tauri::async_runtime::block_on(async {
-            for sequence in 1..=20 {
-                edge_sound(Some(EdgeSound::Slide), sequence).unwrap();
-                assert_eq!(
-                    EDGE_PLAYBACK
-                        .lock()
-                        .unwrap()
-                        .slide
-                        .as_ref()
-                        .unwrap()
-                        .started_at,
-                    1
-                );
-                tokio::time::sleep(Duration::from_millis(28)).await;
-            }
-
-            edge_sound(None, 21).unwrap();
-            assert!(EDGE_PLAYBACK.lock().unwrap().slide.is_none());
-            tokio::time::sleep(Duration::from_millis(180)).await;
-
-            for sequence in 22..=33 {
-                edge_sound(Some(EdgeSound::Slide), sequence).unwrap();
-                tokio::time::sleep(Duration::from_millis(28)).await;
-            }
-            tokio::time::sleep(Duration::from_millis(180)).await;
-            assert!(EDGE_PLAYBACK.lock().unwrap().active.is_none());
         });
     }
 }

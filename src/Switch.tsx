@@ -5,15 +5,16 @@
 import { useId } from 'react'
 import './switch.css'
 
-export function Switch({ label, checked, disabled, change }: {
+export function Switch({ label, descriptionId, checked, disabled, change }: {
   label: string
+  descriptionId?: string
   checked: boolean
   disabled?: boolean
   change: (checked: boolean) => void
 }) {
   const filterId = useId()
   return <span className="sajda-switch">
-    <input className="sajda-switch-input" type="checkbox" role="switch" aria-label={label}
+    <input className="sajda-switch-input" type="checkbox" role="switch" aria-label={label} aria-describedby={descriptionId}
       checked={checked} disabled={disabled} onChange={(event) => change(event.currentTarget.checked)} />
     <svg viewBox="0 0 292 142" className="sajda-switch-art" aria-hidden="true">
       <path className="sajda-switch-track"

@@ -14,7 +14,7 @@ export function Chrome({ ar, close, settings }: {
     </span>
     {settings ? <h1 className="brand">{ar ? 'الإعدادات' : 'Settings'}</h1>
       : <span className="brand">{ar ? 'سجدة' : 'Sajda'}</span>}
-    <button className="icon" data-ui-sound={settings ? 'tab' : 'none'} onClick={close}
+    <button className="icon" data-ui-sound="none" onClick={close}
       aria-label={settings ? (ar ? 'إغلاق الإعدادات' : 'Close settings') : (ar ? 'إغلاق اللوحة' : 'Close panel')}>
       <img src={closeIcon} alt="" />
     </button>
