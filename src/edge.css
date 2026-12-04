@@ -4,7 +4,7 @@
   overflow: hidden;
 }
 
-.edge.hidden { visibility: hidden; }
+.edge.hidden, .edge[data-fullscreen-blocked=true] { visibility: hidden; }
 .edge[data-relocation] .app-window { pointer-events: none; }
 .edge[data-relocation='relocating'] .app-window {
   transform: var(--retracted);

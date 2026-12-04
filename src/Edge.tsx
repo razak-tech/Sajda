@@ -56,13 +56,14 @@ function edgePreferences() {
       ? savedDelay : 180,
     sounds: localStorage.getItem('sajda.edge.sounds') === 'true',
     locationHint: localStorage.getItem('sajda.edge.location-hint') !== 'false',
+    fullscreenProtection: localStorage.getItem('sajda.edge.fullscreen-protection') !== 'false',
     hoverSize: sizeOptions.find(({ value }) => value === localStorage.getItem('sajda.edge.hover-size'))?.value ?? 'small',
     triggerThickness: Number.isInteger(savedThickness) ? Math.max(minTrigger, Math.min(maxTrigger, savedThickness)) : 3,
   }
 }
 
 type EdgePrefs = ReturnType<typeof edgePreferences>
-type EdgeSettingsSection = 'position' | 'shape' | 'trigger' | 'response' | 'sounds'
+type EdgeSettingsSection = 'position' | 'shape' | 'hover' | 'trigger' | 'response' | 'sounds'
 
 function SegmentedSlider({
   id, label, description, min, max, step, value, valueText, scale, presets, change, tick, onDragChange,
@@ -246,6 +247,18 @@ function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChang
       </label>
     </>
   }
+  if (section === 'hover') {
+    const fullscreenLabel = ar ? 'حماية ملء الشاشة' : 'Fullscreen Protection'
+    return <div className="edge-control">
+      <label className="sound-choice"><strong>{fullscreenLabel}</strong>
+        <Switch label={fullscreenLabel} descriptionId="edge-fullscreen-description" checked={prefs.fullscreenProtection}
+          change={(enabled) => save('sajda.edge.fullscreen-protection', String(enabled))} />
+      </label>
+      <p className="caption" id="edge-fullscreen-description">{ar
+        ? 'أوقف فتح اللوحة أثناء استخدام تطبيق بملء الشاشة.'
+        : 'Prevent the panel from opening while an app is fullscreen.'}</p>
+    </div>
+  }
   if (section === 'trigger') {
     const hintLabel = ar ? 'تلميح موضع الشريط' : 'Edge Location Hint'
     return <>
@@ -293,7 +306,7 @@ function EdgePicker({ section, ar, prefs, displays, visibleEdge, moving, onChang
   </label>
 }
 
-type EdgeHover = { mode: 'handle' | 'panel'; inside: boolean; nearEdge: boolean }
+type EdgeHover = { mode: 'handle' | 'panel'; inside: boolean; nearEdge: boolean; fullscreenBlocked: boolean }
 type EdgeAction = 'open' | 'toggle' | 'settings' | 'close'
 type EdgeMode = 'hidden' | 'handle' | 'panel' | 'alert'
 type ViewportSize = { width: number; height: number }
@@ -335,7 +348,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   const soundSequence = useRef(Math.floor(performance.timeOrigin * 1_000))
   const settingsPointerEntered = useRef(false)
   const appliedVerticalPosition = useRef(prefs.verticalPosition)
-  const { hoverSize, triggerThickness, verticalPosition, panelHeight, locationHint } = prefs
+  const { hoverSize, triggerThickness, verticalPosition, panelHeight, locationHint, fullscreenProtection } = prefs
   const phase = relocation?.phase
   const sendSound = useCallback((effect: EdgeSound) => {
     if (isTauri()) void invoke('edge_sound', { effect, sequence: ++soundSequence.current }).catch(() => undefined)
@@ -388,12 +401,17 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     setDraggingSlider(null)
     changeView()
   }
-  const handleAction = useEffectEvent((action: EdgeAction | null) => {
+  const canOpenPanel = useCallback(async () => {
+    if (!isTauri() || !fullscreenProtection) return true
+    return invoke<boolean>('edge_can_open', { displayId: prefs.displayId }).catch(() => false)
+  }, [fullscreenProtection, prefs.displayId])
+  const fullscreenBlocked = fullscreenProtection && Boolean(pointer?.fullscreenBlocked)
+  const handleAction = useEffectEvent(async (action: EdgeAction | null) => {
     if (!action) return
     notify(null)
     if (action === 'close' || (action === 'toggle' && (pinned || opened))) {
       if (pinned || opened) close()
-    } else {
+    } else if (await canOpenPanel()) {
       navigate(action === 'settings' ? showSettings : showPrayers)
       setPinned(false)
       open(true)
@@ -408,12 +426,12 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     if (!isTauri()) return
     let disposed = false
     const readAction = () => void invoke<EdgeAction | null>('take_edge_action').then((action) => {
-      if (!disposed) handleAction(action)
+      if (!disposed) void handleAction(action)
     }).catch(() => undefined)
     const listeners = Promise.all([
       listen('edge-action', readAction),
       listen<Occurrence>('prayer-alert', (event) => handleAlert(event.payload)),
-      listen<EdgeHover>('edge-hover', (event) => setPointer(event.payload)),
+      listen<EdgeHover | null>('edge-hover', (event) => setPointer(event.payload)),
     ])
     void listeners.then(readAction).catch(() => undefined)
     return () => {
@@ -480,7 +498,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       appliedVerticalPosition.current = position
       return isTauri()
         ? invoke<ViewportSize | null>('edge_layout', {
-          edge, mode, hoverSize, triggerThickness, interactive, trackHover, locationHint,
+          edge, mode, hoverSize, triggerThickness, interactive, trackHover, locationHint, fullscreenProtection,
           verticalPosition: position, panelHeight, displayId: prefs.displayId,
         })
         : Promise.resolve(null)
@@ -588,11 +606,12 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       if (waitForResize) window.removeEventListener('resize', waitForResize)
     }
   }, [edge, mode, hoverSize, triggerThickness, interactive, trackHover, activation, relocation, phase, verticalDragging,
-    verticalPosition, panelHeight, locationHint, prefs.displayId])
-  const showPanel = useCallback(() => {
+    verticalPosition, panelHeight, locationHint, fullscreenProtection, prefs.displayId])
+  const showPanel = useCallback(async () => {
+    if (!await canOpenPanel()) return
     setClosing(false)
     open(true)
-  }, [])
+  }, [canOpenPanel])
   const playRelocationSound = useEffectEvent((effect: 'expand' | 'retract') => playEdgeSound(effect))
   useEffect(() => {
     if (phase !== 'retracting' && phase !== 'revealing') return
@@ -618,7 +637,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
   }, [closing, phase])
   useEffect(() => {
     if (!settingsWorkspace || phase || verticalDragging || previewingBounds) settingsPointerEntered.current = false
-    if (!canPaint || closing || phase || draggingSlider || previewingBounds || selectMenuOpen
+    if (!canPaint || fullscreenBlocked || closing || phase || draggingSlider || previewingBounds || selectMenuOpen
       || pointer?.mode !== mode || !trackHover) return
     if (mode === 'panel' && settingsWorkspace) {
       // Wait for entry when Settings was opened from the tray or moved to another edge.
@@ -631,7 +650,7 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       : mode === 'panel' && !pointer.inside ? window.setTimeout(() => setClosing(true), exitGrace)
       : undefined
     return () => clearTimeout(timer)
-  }, [pointer, mode, interactive, canPaint, closing, phase, prefs.delay, showPanel, settingsWorkspace, trackHover, selectMenuOpen,
+  }, [pointer, mode, interactive, canPaint, closing, phase, fullscreenBlocked, prefs.delay, showPanel, settingsWorkspace, trackHover, selectMenuOpen,
     draggingSlider, verticalDragging, previewingBounds])
   const alertName = alert && (ar ? arabicPrayers[alert.name] : alert.name)
   const reminder = alert && <button type="button" className={'reminder ' + alert.name} onClick={() => notify(null)}
@@ -641,7 +660,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
     <strong>{alertName}</strong>
   </button>
   return <div className={['edge', edge, mode, closing && !phase ? 'closing' : ''].join(' ')}
-    data-relocation={phase} dir={ar ? 'rtl' : 'ltr'} style={{
+    data-relocation={phase} data-fullscreen-blocked={fullscreenBlocked && (mode === 'handle' || mode === 'panel')}
+    dir={ar ? 'rtl' : 'ltr'} style={{
       '--edge-radius': `${prefs.radius}px`, '--retract-duration': `${retractDuration}ms`,
       '--relocation-retract': `${relocationRetract}ms`, '--relocation-reveal': `${relocationReveal}ms`,
     } as CSSProperties}
@@ -671,8 +691,8 @@ export function Edge({ ar, ready, hasLocation, view, theme, showSettings, showPr
       }
     }}>
     {mode==='handle' && canPaint && <button className="grip" data-engaged={locationHint && pointer?.mode === 'handle' && pointer.nearEdge}
-      data-ui-sound="none" aria-label={ar ? 'فتح سجدة' : 'Open Sajda'} onClick={() => {
-      showPanel()
+      disabled={fullscreenBlocked} data-ui-sound="none" aria-label={ar ? 'فتح سجدة' : 'Open Sajda'} onClick={() => {
+      void showPanel()
       setPinned(false)
     }}/>}
     {mode==='panel' && canPaint && <main ref={frame} tabIndex={-1} className="app-window" data-theme={theme}

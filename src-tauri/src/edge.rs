@@ -59,16 +59,39 @@ impl HoverRegion {
 struct HoverTargets {
     activation: HoverRegion,
     hint_edge: Option<HoverRegion>,
+    fullscreen_display: Option<DisplayBounds>,
+}
+
+#[derive(Clone, Copy)]
+struct DisplayBounds {
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
 }
 
 impl HoverTargets {
     fn sample(self, cursor: PhysicalPosition<f64>) -> HoverEvent {
         let inside = self.activation.contains(cursor);
+        let near_edge = self.hint_edge.is_some_and(|edge| inside || edge.contains(cursor));
         HoverEvent {
             mode: self.activation.mode,
             inside,
-            near_edge: self.hint_edge.is_some_and(|edge| inside || edge.contains(cursor)),
+            near_edge,
+            fullscreen_blocked: false,
         }
+    }
+
+    fn sample_with_protection(
+        self,
+        cursor: PhysicalPosition<f64>,
+        is_fullscreen: impl FnOnce(DisplayBounds) -> bool,
+    ) -> HoverEvent {
+        let mut event = self.sample(cursor);
+        event.fullscreen_blocked = self.fullscreen_display.is_some_and(is_fullscreen);
+        if event.fullscreen_blocked {
+            event.inside = false;
+            event.near_edge = false;
+        }
+        event
     }
 }
 
@@ -81,6 +104,7 @@ struct HoverEvent {
     mode: EdgeMode,
     inside: bool,
     near_edge: bool,
+    fullscreen_blocked: bool,
 }
 
 pub fn start_hover_tracking(app: AppHandle) {
@@ -89,6 +113,7 @@ pub fn start_hover_tracking(app: AppHandle) {
             return;
         };
         let mut previous = None;
+        let mut ignores_cursor = false;
         loop {
             let targets = *app
                 .state::<HoverTracker>()
@@ -96,12 +121,16 @@ pub fn start_hover_tracking(app: AppHandle) {
                 .lock()
                 .expect("edge hover lock");
             let event = targets.and_then(|targets| {
-                app.cursor_position().ok().map(|cursor| targets.sample(cursor))
+                app.cursor_position()
+                    .ok()
+                    .map(|cursor| targets.sample_with_protection(cursor, foreground_covers_display))
             });
+            let blocked = event.as_ref().is_some_and(|event| event.fullscreen_blocked);
+            if blocked != ignores_cursor && window.set_ignore_cursor_events(blocked).is_ok() {
+                ignores_cursor = blocked;
+            }
             if event != previous {
-                if let Some(event) = &event {
-                    let _ = window.emit("edge-hover", event);
-                }
+                let _ = window.emit("edge-hover", &event);
                 previous = event;
             }
             let interval = match targets.map(|targets| targets.activation.mode) {
@@ -112,6 +141,77 @@ pub fn start_hover_tracking(app: AppHandle) {
             tokio::time::sleep(Duration::from_millis(interval)).await;
         }
     });
+}
+
+#[cfg(windows)]
+fn client_covers_display(
+    top_left: PhysicalPosition<i32>,
+    bottom_right: PhysicalPosition<i32>,
+    display: DisplayBounds,
+) -> bool {
+    let right = display.origin.x + display.size.width as i32;
+    let bottom = display.origin.y + display.size.height as i32;
+    top_left.x <= display.origin.x
+        && top_left.y <= display.origin.y
+        && bottom_right.x >= right
+        && bottom_right.y >= bottom
+}
+
+#[cfg(windows)]
+fn foreground_covers_display(display: DisplayBounds) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::ClientToScreen,
+        UI::WindowsAndMessaging::{
+            GetClassNameW, GetClientRect, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
+            GetWindowLongW, IsZoomed, GWL_STYLE, WS_CAPTION,
+        },
+    };
+
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.is_null()
+        || foreground == unsafe { GetDesktopWindow() }
+        || foreground == unsafe { GetShellWindow() }
+    {
+        return false;
+    }
+
+    let mut class_name = [0; 32];
+    let length = unsafe {
+        GetClassNameW(foreground, class_name.as_mut_ptr(), class_name.len() as i32)
+    } as usize;
+    if class_name[..length].iter().copied().eq("WorkerW".encode_utf16()) {
+        return false;
+    }
+
+    let style = unsafe { GetWindowLongW(foreground, GWL_STYLE) } as u32;
+    // Captioned maximized windows can cover an entire display with an auto-hidden taskbar.
+    if style & WS_CAPTION == WS_CAPTION && unsafe { IsZoomed(foreground) } != 0 {
+        return false;
+    }
+
+    let mut client = RECT::default();
+    if unsafe { GetClientRect(foreground, &mut client) } == 0 {
+        return false;
+    }
+    let mut top_left = POINT { x: client.left, y: client.top };
+    let mut bottom_right = POINT { x: client.right, y: client.bottom };
+    if unsafe { ClientToScreen(foreground, &mut top_left) } == 0
+        || unsafe { ClientToScreen(foreground, &mut bottom_right) } == 0
+    {
+        return false;
+    }
+
+    client_covers_display(
+        PhysicalPosition::new(top_left.x, top_left.y),
+        PhysicalPosition::new(bottom_right.x, bottom_right.y),
+        display,
+    )
+}
+
+#[cfg(not(windows))]
+fn foreground_covers_display(_display: DisplayBounds) -> bool {
+    false
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -477,6 +577,23 @@ fn set_edge_bounds(
     window.set_position(origin)
 }
 
+fn selected_display(window: &WebviewWindow, display_id: &str) -> tauri::Result<Option<Monitor>> {
+    let displays = window.available_monitors()?;
+    match displays.into_iter().find(|monitor| display_id == monitor_id(monitor)) {
+        Some(display) => Ok(Some(display)),
+        None => window.primary_monitor(),
+    }
+}
+
+#[tauri::command]
+pub fn edge_can_open(window: WebviewWindow, display_id: String) -> Result<bool, String> {
+    let display = selected_display(&window, &display_id).map_err(|error| error.to_string())?;
+    Ok(!display.is_some_and(|display| foreground_covers_display(DisplayBounds {
+        origin: *display.position(),
+        size: *display.size(),
+    })))
+}
+
 #[tauri::command]
 pub fn edge_layout(
     window: WebviewWindow,
@@ -490,6 +607,7 @@ pub fn edge_layout(
     interactive: bool,
     track_hover: bool,
     location_hint: bool,
+    fullscreen_protection: bool,
 ) -> Result<Option<PhysicalSize<u32>>, String> {
     if window.label() != "edge" {
         return Err("Invalid window".into());
@@ -499,10 +617,7 @@ pub fn edge_layout(
             window.hide()?;
             return Ok(None);
         }
-        let monitors = window.available_monitors()?;
-        let primary = window.primary_monitor()?;
-        let monitor = monitors.into_iter().find(|monitor| display_id == monitor_id(monitor)).or(primary);
-        let Some(monitor) = monitor else {
+        let Some(monitor) = selected_display(&window, &display_id)? else {
             return Ok(None);
         };
         let area = monitor.work_area();
@@ -543,12 +658,18 @@ pub fn edge_layout(
             _ => (dx / 2, 0),
         };
         let origin = PhysicalPosition::new(area.position.x + x, area.position.y + y);
+        let fullscreen_display = fullscreen_protection.then(|| DisplayBounds {
+            origin: *monitor.position(),
+            size: *monitor.size(),
+        });
         set_edge_bounds(&window, origin, size)?;
         window.set_focusable(interactive)?;
         if !window.is_visible()? {
             window.show()?;
         }
-        if interactive && !window.is_focused()? {
+        if interactive && !window.is_focused()?
+            && !fullscreen_display.is_some_and(foreground_covers_display)
+        {
             window.set_focus()?;
         }
         let size = window.inner_size()?;
@@ -559,10 +680,12 @@ pub fn edge_layout(
                 hint_edge: location_hint.then(|| {
                     hint_edge_region(&edge, *monitor.position(), *monitor.size(), scale)
                 }),
+                fullscreen_display,
             }),
-            EdgeMode::Panel if track_hover => Some(HoverTargets {
+            EdgeMode::Panel if track_hover || fullscreen_protection => Some(HoverTargets {
                 activation: region,
                 hint_edge: None,
+                fullscreen_display,
             }),
             _ => None,
         };
@@ -639,6 +762,7 @@ mod tests {
                 mode: EdgeMode::Handle,
             },
             hint_edge: Some(hint_edge_region("right", origin, size, 1.5)),
+            fullscreen_display: None,
         };
         for y in [-100.0, 979.0] {
             let event = targets.sample(PhysicalPosition::new(-18.0, y));
@@ -661,6 +785,53 @@ mod tests {
         let left = hint_edge_region("left", origin, size, 1.0);
         assert!(left.contains(PhysicalPosition::new(-1909.0, 979.0)));
         assert!(!left.contains(PhysicalPosition::new(-1908.0, 979.0)));
+    }
+
+    #[test]
+    fn fullscreen_protection_pauses_the_trigger_and_hint_until_fullscreen_ends() {
+        let display = DisplayBounds {
+            origin: PhysicalPosition::new(0, 0),
+            size: PhysicalSize::new(1920, 1080),
+        };
+        let targets = HoverTargets {
+            activation: HoverRegion {
+                origin: PhysicalPosition::new(1917, 485),
+                size: PhysicalSize::new(3, 110),
+                mode: EdgeMode::Handle,
+            },
+            hint_edge: Some(hint_edge_region("right", display.origin, display.size, 1.0)),
+            fullscreen_display: Some(display),
+        };
+        for y in [10.0, 490.0] {
+            let event = targets.sample_with_protection(PhysicalPosition::new(1918.0, y), |_| true);
+            assert!(event.fullscreen_blocked && !event.inside && !event.near_edge);
+        }
+        let away = targets.sample_with_protection(PhysicalPosition::new(920.0, 490.0), |_| true);
+        assert!(away.fullscreen_blocked);
+        let pointer = PhysicalPosition::new(1918.0, 490.0);
+        let event = targets.sample_with_protection(pointer, |_| false);
+        assert!(!event.fullscreen_blocked && event.inside && event.near_edge);
+        let unprotected = HoverTargets { fullscreen_display: None, ..targets };
+        let event = unprotected.sample_with_protection(pointer, |_| panic!("Protection is off"));
+        assert!(event.inside && event.near_edge);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fullscreen_client_must_cover_the_selected_display() {
+        let display = DisplayBounds {
+            origin: PhysicalPosition::new(-1920, -100),
+            size: PhysicalSize::new(1920, 1080),
+        };
+        assert!(client_covers_display(
+            PhysicalPosition::new(-1920, -100), PhysicalPosition::new(0, 980), display,
+        ));
+        assert!(!client_covers_display(
+            PhysicalPosition::new(-1920, -70), PhysicalPosition::new(0, 980), display,
+        ));
+        assert!(!client_covers_display(
+            PhysicalPosition::new(0, 0), PhysicalPosition::new(1920, 1080), display,
+        ));
     }
 
     #[test]

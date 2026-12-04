@@ -362,6 +362,7 @@ export function App() {
               <SettingsGroup title={ar ? 'بدء التشغيل' : 'Startup'}>
                 <StartupSwitch ar={ar} enabled={startup} disabled={savingStartup} change={(value) => void saveStartup(value)} />
               </SettingsGroup>
+              <SettingsGroup title={ar ? 'الاختصارات والتحويم' : 'Shortcuts & Hover'}>{renderEdgeSettings('hover')}</SettingsGroup>
               <SettingsGroup title={ar ? 'التفعيل' : 'Trigger'}>{renderEdgeSettings('trigger')}</SettingsGroup>
               <SettingsGroup title={ar ? 'الاستجابة' : 'Response'}>{renderEdgeSettings('response')}</SettingsGroup>
             </>}
